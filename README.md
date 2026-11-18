@@ -2,7 +2,7 @@
 
 A software-first urban intelligence command system for municipal operations, field survey management, and real-time incident response. Built for Bhopal, Indore, and Sehore in Madhya Pradesh, India.
 
-**Current implementation:** 11 November 2026 — Cloudflare Workers AI, MongoDB change-stream realtime and live data-quality provenance.
+**Current implementation:** 18 November 2026 — Cloudflare Workers AI, MongoDB change-stream realtime, live data-quality provenance, reader text sizes and a landing page that describes only what this build actually runs.
 
 ## 🎯 Project Overview
 
@@ -19,36 +19,78 @@ Metabolic City AI is an integrated platform that enables:
 - **Citizen QR Code Reporting** - Public QR code reporting system for community engagement
 - **H3 Spatiotemporal Intelligence** - Python/FastAPI service for cell memory, multi-resolution rollups, graph analytics, hybrid RAG and LangGraph agent orchestration
 
+## ✅ Current Implementation
+
+What is running today, and where each piece lives. Anything a screen claims can be traced to an entry here.
+
+### Services
+
+| Service | Stack | Entry point | Responsibility |
+|---------|-------|-------------|----------------|
+| Console | React 18 + Vite | `frontend/` | Operator, field, admin, analytics and intelligence screens behind one sign-in; light/dark themes and three reader text sizes (`default`, `large`, `largest` via `data-text-scale`, scaled in type tokens only) |
+| API gateway | Node + Express | `backend/src/server.js` | The only browser-facing door: JWT sessions, role checks, audit logging, idempotency, rate limits, SSE stream, BullMQ jobs, pollers |
+| Intelligence | Python + FastAPI | `python-service/app/main.py` (`127.0.0.1:8001`) | Cell memory, multi-resolution H3 rollups, graph analytics, hybrid RAG, data-quality reporting, LangGraph agent workflow. Internal only; the gateway proxies it under `/api/v1/intelligence` |
+| Data store | MongoDB | `MONGO_URI` | Gateway collections (cells, telemetry, incidents, tasks, users, audit) plus intelligence collections (`cell_memories`, `knowledge_documents`, `agent_runs`) |
+| Realtime | SSE + change streams | `/api/v1/stream/h3`, `/v1/realtime/status` | Gateway pushes cell updates to open consoles; the intelligence service follows the same collections through change streams and falls back to short polling on standalone MongoDB |
+| Collectors | Pollers + circuit breaker | `backend/src/services/pollers.js` | Weather, road speed, terrain, OSM and transit fetched on a schedule under a request budget; GTFS realtime stays opt-in |
+
+### Intelligence service surface
+
+| Endpoint | Returns |
+|----------|---------|
+| `GET /health` | Service, database and realtime sync state |
+| `GET /v1/overview` | Counts and latest snapshot for the intelligence layer |
+| `GET /v1/data-quality` | Source counts, freshness, synthetic/simulated flags, weather interpolation method and nearest-station distance |
+| `GET /v1/cells/{h3}/memory` | Stored score, incident and resource history for one cell |
+| `GET /v1/cells/{h3}/multi-resolution` | The cell aggregated at res 8, 6 and 4 by real parent membership |
+| `GET /v1/cells/{h3}/graph` | Neighbour graph, centrality, critical hub, cascade direction |
+| `GET /v1/cells/{h3}/retrieve` | Hybrid spatial + semantic + temporal retrieval over incidents and the playbook |
+| `GET /v1/cells/{h3}/intelligence` | The combined advisory payload, including `dataQuality` |
+| `GET /v1/cells/{h3}/agent-runs` | The last recorded workflow runs for the cell |
+| `POST /v1/cells/{h3}/agents`, `POST /v1/incidents/{id}/agents` | Runs the eight-node workflow: detect, risk, context, resources, communication, execution, escalation, learning |
+| `GET /v1/critical-hubs` | Cells whose risk can spread to neighbours |
+| `POST /v1/knowledge/rebuild`, `GET /v1/knowledge/stats` | Rebuild and inspect the retrieval corpus |
+
+Agent output is advisory and recorded in `agent_runs`; the playbook is project-authored, so retrieval answers carry `isOfficial: false`.
+
+### Navigation and content
+
+The landing page copy lives in the `CAPABILITIES`, `PROCESS`, `SERVICES`, `ROLES` and `SCORING` constants at the top of `frontend/src/pages/Landing.jsx`. Those constants are the single place to edit marketing text, and they are kept to features that exist in this build — no roadmap items.
+
 ## 🏗️ Architecture
 
 ### Tech Stack
 
 **Backend:**
-- Node.js + Express.js
-- MongoDB Atlas (with TLS encryption)
-- JWT Authentication
-- Redis Pub/Sub for distributed WebSocket
-- BullMQ for async job processing
-- Helmet, CORS, rate limiting middleware
-- bcryptjs for password hashing
+- Node.js + Express.js, ES modules
+- MongoDB Atlas (with TLS encryption) through Mongoose
+- JWT authentication with bcryptjs password hashing
+- Socket.IO with the Redis adapter for distributed realtime, plus a raw SSE broadcaster
+- BullMQ + Redis for async telemetry processing (`src/workers/telemetryWorker.js`)
+- Helmet, CORS, rate limiting and express-validator middleware
+- Opossum circuit breaker and a per-service request budget around external APIs
+- Jest + Supertest for tests
 
 **Intelligence microservice:**
-- Python 3.11 + FastAPI
-- H3, NetworkX, MongoDB vector store
-- LangGraph multi-agent workflow
+- Python 3.11 + FastAPI (`python-service/app/`), served on `127.0.0.1:8001` and proxied by the Node gateway
+- h3, NetworkX, NumPy and PyMongo
+- LangGraph multi-agent workflow (eight nodes, advisory output recorded in `agent_runs`)
+- Hybrid retrieval: embeddings stored in MongoDB and scored with cosine similarity in the process, blended with spatial and temporal filters
 - Cloudflare Workers AI embeddings (`@cf/baai/bge-small-en-v1.5`) and briefs (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`)
 - Deterministic local hashed vectors and template briefs as the no-account fallback
 - MongoDB change streams for realtime memory/retrieval refresh, with polling fallback
 
 **Frontend:**
 - React 18 + Vite
-- React Router DOM
-- H3-js for geospatial processing
-- Custom CSS styling with design tokens
+- React Router DOM with role-guarded routes
+- Leaflet for the cell map and Recharts for analytics charts
+- Radix UI primitives, Lucide icons and h3-js for geospatial work
+- CSS modules over design tokens (`src/styles/tokens.css`), checked by stylelint
+- Vitest + Testing Library + axe-core, with the jsdom test environment
 
 **Development:**
-- Concurrently for multi-process management
-- Jest for testing
+- Concurrently at the repository root runs the API and the Vite dev server together
+- Jest for the backend, Vitest for the frontend
 - ES Modules throughout
 
 ### Project Structure
@@ -57,45 +99,24 @@ Metabolic City AI is an integrated platform that enables:
 Metabolic_City/
 ├── backend/
 │   ├── src/
-│   │   ├── config/
-│   │   │   └── db.js              # MongoDB connection with retry logic
-│   │   ├── middleware/
-│   │   │   ├── auth.js            # JWT auth & role-based authorization
-│   │   │   ├── auditLog.js        # Comprehensive audit logging
-│   │   │   ├── idempotency.js     # Idempotency middleware
-│   │   │   ├── latencyMonitor.js  # Performance monitoring
-│   │   │   └── circuitBreaker.js  # External API circuit breaker
-│   │   ├── models/
-│   │   │   ├── User.js            # User schema with role-specific fields
-│   │   │   ├── TelemetryEvent.js  # Raw telemetry time-series events
-│   │   │   ├── SpatialCell.js     # H3 risk grid state with cityCode
-│   │   │   └── DeadLetterMessage.js # Invalid telemetry retention
+│   │   ├── config/db.js            # MongoDB connection with retry logic
+│   │   ├── middleware/             # auth, auditLog, idempotency, latencyMonitor, circuitBreaker
+│   │   ├── models/                 # User, TelemetryEvent, SpatialCell, Incident, Alert, CellLock,
+│   │   │                           # ConfigWeights, AuditLog, ForecastSnapshot, ApiUsage, TokenSession,
+│   │   │                           # RoadSegment, TerrainCell, DeadLetterMessage
 │   │   ├── engine/
-│   │   │   ├── risk.js            # H3 normalization and deterministic scoring
+│   │   │   ├── risk.js             # H3 normalization and deterministic scoring
 │   │   │   └── stream.js           # SSE broadcaster
-│   │   ├── routes/
-│   │   │   ├── auth.js            # Authentication endpoints
-│   │   │   ├── telemetry.js       # Transit, weather, citizen ingestion
-│   │   │   ├── stream.js          # H3 SSE stream
-│   │   │   ├── spatialCells.js    # Live risk-cell snapshots
-│   │   │   └── spatialAnalysis.js # Multi-resolution spatial analysis
-│   │   ├── services/
-│   │   │   ├── cacheService.js     # Redis caching service
-│   │   │   ├── dataPipeline.js     # Open-Meteo + TomTom traffic pipeline (transit opt-in)
-│   │   │   ├── streamManager.js    # Distributed WebSocket server
-│   │   │   └── spatialAnalysis.js # Spatial intelligence service
-│   │   ├── queues/
-│   │   │   ├── jobQueue.js        # BullMQ job queue
-│   │   │   └── telemetryQueue.js  # Telemetry processing queue
-│   │   ├── workers/
-│   │   │   └── telemetryWorker.js # Background telemetry processor
-│   │   ├── utils/
-│   │   │   ├── transactions.js    # ACID transaction utilities
-│   │   │   └── dataConsistency.js # Event sourcing, Saga, CQRS
-│   │   └── scripts/
-│   │       ├── seedSyntheticTelemetry.js
-│   │       └── purgeSimulatedTelemetry.js
-│   ├── .env                       # Environment variables
+│   │   ├── routes/                 # auth, telemetry, stream, spatialCells, spatialAnalysis, alerts,
+│   │   │                           # incidents, field, admin, analytics, intelligence, qr, system
+│   │   ├── services/               # pollers and Open-Meteo/TomTom/terrain/transit fetchers, dataPipeline,
+│   │   │                           # alertService, escalation, actionSynthesizer, spatialAnalysis,
+│   │   │                           # streamManager, cacheService, sourceHealth, requestBudget, sms
+│   │   ├── queues/                 # jobQueue.js (BullMQ) and telemetryQueue.js
+│   │   ├── workers/telemetryWorker.js
+│   │   ├── utils/                  # transactions, dataConsistency, backupAutomation
+│   │   └── scripts/                # seedSyntheticTelemetry, purgeSimulatedTelemetry, migrateTrafficProvenance
+│   ├── tests/
 │   └── package.json
 ├── python-service/
 │   ├── app/
@@ -103,35 +124,32 @@ Metabolic_City/
 │   │   ├── memory_service.py    # H3 cell memory and predictive patterns
 │   │   ├── h3_service.py        # Multi-resolution rollups and graph analytics
 │   │   ├── rag_service.py       # Hybrid spatial/semantic/temporal retrieval
-│   │   ├── data_quality.py       # Live source counts, freshness and provenance
-│   │   └── agents.py            # LangGraph incident-resolution workflow
+│   │   ├── data_quality.py      # Live source counts, freshness and provenance
+│   │   ├── agents.py            # LangGraph incident-resolution workflow
+│   │   └── realtime.py          # Change-stream sync with polling fallback
 │   ├── requirements.txt
 │   └── README.md
 ├── frontend/
 │   ├── src/
-│   │   ├── App.jsx                # Main React application with route guards
+│   │   ├── App.jsx                # Routes, frames and role guards
 │   │   ├── RequireAuth.jsx        # Route protection component
 │   │   ├── api.js                 # API client with session management
-│   │   ├── main.jsx               # React entry point
-│   │   ├── lib/
-│   │   │   ├── cells/index.js     # Cell bands, labels and sorting
-│   │   │   ├── useLiveCells.js    # Live cell data management
-│   │   │   └── routes.js          # Route configuration
-│   │   ├── components/
-│   │   │   ├── system/           # System components
-│   │   │   ├── shared/           # Shared components
-│   │   │   ├── Operator/         # Operator console components
-│   │   │   ├── Field/            # Field crew components
-│   │   │   └── Admin/            # Admin components
-│   │   ├── pages/                # Page components
-│   │   └── styles/              # CSS styles
+│   │   ├── lib/                   # useLiveCells, textScale, theme, fieldOutbox, cells, roles, routes,
+│   │   │                          # chartTheme, validation, csv
+│   │   ├── components/            # Admin, Analytics, Auth, Field, Operator, Shared, map, session, shell,
+│   │   │                          # system, ui
+│   │   ├── pages/                 # Landing, SignIn, SignUp, OperatorConsole, FieldTasks, Admin, Analytics,
+│   │   │                          # Intelligence, CitizenReport
+│   │   └── styles/                # tokens.css and global styles
 │   ├── index.html
 │   └── package.json
-├── metabolic_city_documents/     # Project documentation
-├── *.xlsx                         # Survey data files
-├── package.json                   # Root package.json
+├── docs/                          # architecture, backend, frontend, features, reports
+├── wiki/modules/                  # Per-feature notes
+├── monitoring/                    # Cloud monitoring policy
+├── metabolic_city_documents/      # PRD, TRD, implementation plan, survey blueprint
+├── *.xlsx                         # Filled municipal and corridor survey workbooks
+├── package.json                   # Root scripts (concurrently)
 ├── render.yaml                    # Render deployment configuration
-├── DEPLOYMENT.md                  # Detailed deployment guide
 └── .env.example                   # Environment template
 ```
 
@@ -293,15 +311,26 @@ This starts both backend (port 5000) and frontend (port 5173) concurrently.
 
 ### Available Scripts
 
+At the repository root (`package.json` has `dev`, `build` and `start` only):
+
 - `npm run dev` - Start both backend and frontend in development mode
 - `npm run build` - Build frontend for production
 - `npm start` - Start backend server only
-- `npm run seed:synthetic --prefix backend` - Seed the permitted survey workbooks as marked calibration telemetry
-- `npm run test` - Run all tests
-- `npm run test:unit` - Run unit tests only
-- `npm run test:integration` - Run integration tests only
-- `npm run test:watch` - Watch mode for tests
-- `npm run test:coverage` - Generate test coverage report
+
+In `backend/`:
+
+- `npm run start` / `npm run dev` - API on its configured port (`node src/server.js`)
+- `npm run worker` - Telemetry worker process
+- `npm run seed:synthetic` - Seed the permitted survey workbooks as marked calibration telemetry
+- `npm run data:purge-simulated` - Remove simulated telemetry before a demo or submission
+- `npm test`, `npm run test:unit`, `npm run test:integration`, `npm run test:watch`, `npm run test:coverage` - Jest suites
+
+In `frontend/`:
+
+- `npm run dev` - Vite dev server on `http://localhost:5173`
+- `npm run build` - Production bundle
+- `npm test` / `npm run test:watch` - Vitest suites
+- `npm run lint` - stylelint plus the design-token and colour check (`scripts/check-style.cjs`)
 
 ## 📡 API Endpoints
 
@@ -410,8 +439,11 @@ API health check with MongoDB, Redis, and service status.
 - `/operator` - Operator console with H3 map and live telemetry
 - `/field` - Field crew task management and offline sync
 - `/admin` - Administrative controls and risk weight management
-- `/analytics` - Analytics dashboard with real-time charts
+- `/analytics` - Analytics over a selected range: incidents in range, alert mix and audit trail
+- `/intelligence` - H3 intelligence: cell memory, multi-resolution rollups, propagation graph, grounded evidence, agent runs and live data quality
+- `/field/tasks/:id` - Single field task with its lifecycle stepper
 - `/citizen-report` - Citizen QR code reporting interface
+- `/unauthorized` - Role guard fallback
 
 ## 🔧 Development Workflow
 
@@ -562,8 +594,9 @@ For technical support or questions:
 - Review project documentation in `metabolic_city_documents/`
 - Check API endpoint documentation
 - Verify environment configuration
-- Review deployment guide in `DEPLOYMENT.md`
-- Check `CITIZEN_QR_REPORTING.md` for QR code reporting system
+- Review the deployment section above, then `render.yaml` and `.env.example`
+- Check `python-service/README.md` for the intelligence service contract
+- Check `docs/architecture/` for the algorithms, design principles and known limitations
 
 ---
 

@@ -1,4 +1,13 @@
-import { Activity, ArrowUpRight, Hexagon, Route, ShieldCheck } from 'lucide-react';
+import {
+  Activity,
+  ArrowUpRight,
+  BarChart3,
+  BrainCircuit,
+  Hexagon,
+  Route,
+  ShieldCheck,
+  Smartphone,
+} from 'lucide-react';
 import MarketingShell from '../components/shell/MarketingShell/MarketingShell';
 import Button from '../components/ui/Button/Button';
 import Notice from '../components/ui/Notice/Notice';
@@ -8,18 +17,33 @@ import styles from './Landing.module.css';
 const CAPABILITIES = [
   {
     icon: Hexagon,
-    title: 'Risk per cell',
-    body: 'Transit delay and speed, rainfall and visibility, and municipal survey responses are scored for each H3 cell. The operator gets the cells that changed, not a city-wide average.',
+    title: 'One score per cell',
+    body: 'Each resolution-8 H3 cell carries one composite score built from road speed and transit feeds, rainfall, temperature, visibility, the flood model and the municipal survey answers. Nothing is averaged across the city.',
   },
   {
     icon: Activity,
     title: 'Live readings',
-    body: 'Telemetry streams in as it is recorded. The map, the cell list and the risk bands move together, so the first person to look sees the current state.',
+    body: 'Scheduled pollers write telemetry as it arrives and the cell list, map and risk bands read the same server-sent event stream, so two operators looking at once see the same state.',
   },
   {
     icon: Route,
-    title: 'A guided response',
-    body: 'Selecting a cell shows its response directive, the recommended resources and the priority. A lock keeps two operators from acting on the same cell, and the decision is written to the audit trail.',
+    title: 'Decision, lock and dispatch',
+    body: 'An alert opens with its evidence, a response directive, the recommended resources and a priority. Approval locks the cell for that operator, sends the task to a crew, and every transition lands in the audit trail.',
+  },
+  {
+    icon: Smartphone,
+    title: 'Field tasks on a phone',
+    body: 'The crew sees the same task list the operator dispatched: accept, arrive, resolve, and close it with a note and a photo. The server, not the screen, decides which transitions are allowed.',
+  },
+  {
+    icon: BarChart3,
+    title: 'Analytics over a range',
+    body: 'Incidents in range, the alert mix and the full audit trail are readable for any date window, using the same definitions the console works from.',
+  },
+  {
+    icon: BrainCircuit,
+    title: 'Grounded intelligence',
+    body: 'A Python service adds cell memory, street / neighbourhood / city rollups, a neighbour graph with critical hubs, retrieval over past incidents and the playbook, and an eight-node workflow whose recommendations stay advisory.',
   },
 ];
 
@@ -61,9 +85,44 @@ const SCORING = [
 ];
 
 const PROCESS = [
-  ['01', 'Read', 'Weather, road speed, terrain and field reports'],
-  ['02', 'Score', 'One evidence record and one risk score per cell'],
-  ['03', 'Act', 'A human decision, a crew and an audit trail'],
+  ['01', 'Read', 'Weather, traffic, terrain, transit and citizen reports arrive per cell'],
+  ['02', 'Score', 'Mobility, climate and vulnerability combine into one weighted score'],
+  ['03', 'Alert', 'Bands cross a threshold and the cell opens with its evidence'],
+  ['04', 'Dispatch', 'An operator approves or overrides, a crew takes the task'],
+  ['05', 'Learn', 'Outcomes stay in cell memory and the audit trail'],
+];
+
+const SERVICES = [
+  {
+    name: 'Console',
+    tech: 'React 18 · Vite',
+    body: 'Operator, field, admin, analytics and intelligence screens behind one sign-in, with light and dark themes and three reader text sizes that scale type without reflowing the layout.',
+  },
+  {
+    name: 'API gateway',
+    tech: 'Node · Express',
+    body: 'The only door the browser uses. JWT sessions, role checks, audit logging, idempotency, rate limits, the server-sent event stream and background jobs all live here.',
+  },
+  {
+    name: 'Intelligence',
+    tech: 'Python · FastAPI',
+    body: 'The internal service behind cell memory, multi-resolution rollups, graph analytics, hybrid retrieval, data-quality reporting and the agent workflow. The gateway proxies it, so it never faces the browser directly.',
+  },
+  {
+    name: 'Data store',
+    tech: 'MongoDB',
+    body: 'Cells, telemetry events, incidents, tasks, users and audit records for the gateway; cell memories, knowledge documents and agent runs for the intelligence service.',
+  },
+  {
+    name: 'Realtime',
+    tech: 'SSE · change streams',
+    body: 'The gateway pushes cell updates to every open console. The intelligence service follows the same collections through change streams and drops to short polling on a standalone MongoDB.',
+  },
+  {
+    name: 'Collectors',
+    tech: 'Pollers · circuit breaker',
+    body: 'Weather, road speed, terrain, open map data and transit are fetched on a schedule under a request budget, with GTFS realtime left opt-in.',
+  },
 ];
 
 export default function Landing() {
@@ -73,6 +132,7 @@ export default function Landing() {
     <MarketingShell
       nav={[
         { href: '#capabilities', label: 'Features' },
+        { href: '#services', label: 'Services' },
         { href: '#roles', label: 'Roles' },
         { href: '#how-it-works', label: 'Platform' },
       ]}
@@ -181,9 +241,32 @@ export default function Landing() {
           </div>
         </section>
 
+        <section className={styles.section} id="services">
+          <div className={styles.sectionHeading}>
+            <p className={styles.sectionKicker}>02 / Services</p>
+            <h2 className={styles.sectionTitle}>What actually runs</h2>
+            <p className={styles.sectionIntro}>
+              One browser app, two backends and one database. Everything named here is a screen, a process or an
+              endpoint that exists in this build.
+            </p>
+          </div>
+          <div className={styles.serviceGrid}>
+            {SERVICES.map((service, index) => (
+              <article key={service.name} className={styles.serviceCard}>
+                <div className={styles.serviceTop}>
+                  <span className={styles.serviceIndex}>0{index + 1}</span>
+                  <span className={styles.serviceTech}>{service.tech}</span>
+                </div>
+                <h3 className={styles.serviceName}>{service.name}</h3>
+                <p className={styles.serviceBody}>{service.body}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
         <section className={styles.section} id="roles">
           <div className={styles.sectionHeading}>
-            <p className={styles.sectionKicker}>02 / Roles</p>
+            <p className={styles.sectionKicker}>03 / Roles</p>
             <h2 className={styles.sectionTitle}>Who uses it</h2>
             <p className={styles.sectionIntro}>Three roles share one record of what the city is doing right now.</p>
           </div>
@@ -203,11 +286,11 @@ export default function Landing() {
 
         <section className={styles.section} id="how-it-works">
           <div className={styles.sectionHeading}>
-            <p className={styles.sectionKicker}>03 / Platform</p>
+            <p className={styles.sectionKicker}>04 / Platform</p>
             <h2 className={styles.sectionTitle}>How the scoring works</h2>
             <p className={styles.sectionIntro}>
-              The same numbers run in the console, in the field app and in the analytics, so a risk score means one
-              thing everywhere.
+              The same numbers run in the console, in the field app, in the analytics and in the intelligence
+              service, so a risk score means one thing everywhere.
             </p>
           </div>
 
