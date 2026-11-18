@@ -5,7 +5,7 @@ import { Crosshair } from 'lucide-react';
 import HexLayer from './HexLayer';
 import { getMapTheme } from '../../lib/mapTheme.js';
 import { useTheme } from '../../lib/theme.jsx';
-import { LENS_CODES, LENS_NAMES, lensScale } from '../../lib/cells/index.js';
+import { LENS_CODES, LENS_NAMES, cellScore, getCellLabel, lensScale } from '../../lib/cells/index.js';
 import { cn } from '../ui/cn';
 import Button from '../ui/Button/Button';
 import styles from './MapCanvas.module.css';
@@ -32,6 +32,9 @@ export default function MapCanvas({
   className,
 }) {
   const [node, setNode] = useState(null);
+  // The cell under the pointer, with where the label should sit. Kept here so
+  // the map can name the cell itself; the parent only needs the cell.
+  const [hover, setHover] = useState(null);
   const mapRef = useRef(null);
   const layerRef = useRef(null);
   const [failed, setFailed] = useState(false);
@@ -81,6 +84,22 @@ export default function MapCanvas({
         const hit = hovered ? layerRef.current?.hitTest(hovered.point) : null;
         layerRef.current?.setHover(hit ? hit.index : -1);
         onHoverRef.current?.(hit ? hit.shape.cell : null);
+
+        const size = mapRef.current?.getSize();
+        if (!hit || !size) {
+          setHover(null);
+          return;
+        }
+        // Flip the label away from the edges, so it never falls outside the
+        // map when the pointer is near the right side or the bottom.
+        const { x, y } = hovered.point;
+        setHover({
+          cell: hit.shape.cell,
+          left: x > size.x - 260 ? undefined : x + 14,
+          right: x > size.x - 260 ? size.x - x + 14 : undefined,
+          top: y,
+          above: y > size.y - 96,
+        });
       };
 
       const onMouseMove = (event) => {
@@ -148,6 +167,7 @@ export default function MapCanvas({
   useEffect(() => {
     if (!layerRef.current) return;
     layerRef.current.setCells(cells, mode, threshold, { relative });
+    setHover((current) => (current ? null : current));
   }, [cells, mode, threshold, relative]);
 
   // Follow the theme switch: retint the tiles and repaint the cell canvas.
@@ -259,6 +279,24 @@ export default function MapCanvas({
   return (
     <div className={cn(styles.wrapper, className)}>
       <div className={styles.canvas} ref={setNode} role="application" aria-label="Map of risk cells" />
+
+      {hover ? (
+        <div
+          className={styles.hover}
+          aria-hidden="true"
+          style={{
+            left: hover.left,
+            right: hover.right,
+            top: hover.top,
+            transform: hover.above ? 'translateY(calc(-100% - 14px))' : 'translateY(14px)',
+          }}
+        >
+          <span className={styles.hoverName}>{getCellLabel(hover.cell)}</span>
+          <span className={styles.hoverMeta}>
+            {code} {cellScore(hover.cell, mode).toFixed(2)}
+          </span>
+        </div>
+      ) : null}
 
       {relative ? (
         <ul className={styles.legend} aria-label="Relative scale">

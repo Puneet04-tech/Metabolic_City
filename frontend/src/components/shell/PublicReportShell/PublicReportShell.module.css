@@ -92,7 +92,7 @@
   background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--surface-sunken) 90%, transparent));
   color: color-mix(in srgb, var(--artwork-ink) 80%, transparent);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.04em;
 }
 
@@ -103,7 +103,7 @@
 
 .eyebrow {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.13em;
   text-transform: uppercase;
   color: var(--accent-text);

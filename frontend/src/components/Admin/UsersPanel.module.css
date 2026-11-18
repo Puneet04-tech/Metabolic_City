@@ -43,7 +43,7 @@
 .count {
   margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -60,7 +60,7 @@
 
 .nameMeta {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   color: var(--text-secondary);
 }
 

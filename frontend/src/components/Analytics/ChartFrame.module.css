@@ -32,7 +32,7 @@
 
 .question {
   max-width: 56ch;
-  font-size: 10px;
+  font-size: var(--text-xs);
   line-height: var(--leading-normal);
   color: var(--text-secondary);
 }

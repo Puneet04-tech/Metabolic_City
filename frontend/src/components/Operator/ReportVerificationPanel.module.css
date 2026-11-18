@@ -2,7 +2,7 @@
   display: grid;
   gap: var(--space-2);
   align-content: start;
-  height: 100%;
+  align-self: start;
   padding: var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
@@ -37,7 +37,7 @@
 
 .states {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   margin: 0;
   padding: 0;
@@ -64,6 +64,7 @@
 .stateValue {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: var(--space-2);
   min-width: 0;
   margin: 0;
@@ -76,9 +77,8 @@
 
 .stateHint {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-family: var(--font-sans);
   font-size: var(--text-2xs);
   font-weight: var(--weight-regular);

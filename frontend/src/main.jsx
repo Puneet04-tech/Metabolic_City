@@ -5,20 +5,23 @@ import './styles/tokens.css';
 import './styles/base.css';
 import { ToastProvider, TooltipProvider } from './components/ui/index.js';
 import { ThemeProvider } from './lib/theme.jsx';
+import { TextScaleProvider } from './lib/textScale.jsx';
 import App from './App';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ThemeProvider>
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <ToastProvider>
-          <TooltipProvider delayDuration={200} skipDelayDuration={300}>
-            <Routes>
-              <Route path="*" element={<App />} />
-            </Routes>
-          </TooltipProvider>
-        </ToastProvider>
-      </BrowserRouter>
+      <TextScaleProvider>
+        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <ToastProvider>
+            <TooltipProvider delayDuration={200} skipDelayDuration={300}>
+              <Routes>
+                <Route path="*" element={<App />} />
+              </Routes>
+            </TooltipProvider>
+          </ToastProvider>
+        </BrowserRouter>
+      </TextScaleProvider>
     </ThemeProvider>
   </React.StrictMode>
 );

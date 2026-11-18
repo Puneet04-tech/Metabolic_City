@@ -1,13 +1,15 @@
 .form {
   display: grid;
   gap: var(--space-5);
+  /* Lets the role cards key off the card's real width rather than the window. */
+  container-type: inline-size;
 }
 
 .legend {
   margin-bottom: var(--space-2);
   padding: 0;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-disabled);
@@ -70,7 +72,7 @@
 }
 
 .roleDescription {
-  font-size: 10px;
+  font-size: var(--text-xs);
   line-height: var(--leading-normal);
   color: var(--text-secondary);
 }
@@ -95,7 +97,7 @@
   gap: var(--space-1);
   margin: 0;
   padding-left: var(--space-4);
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-secondary);
 }
 
@@ -121,7 +123,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-secondary);
 }
 
@@ -129,7 +131,7 @@
   color: var(--normal-text);
 }
 
-@media (min-width: 520px) {
+@container (min-width: 520px) {
   .roleCards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

@@ -4,6 +4,13 @@
   gap: var(--space-2);
   flex: 1 1 auto;
   min-height: 0;
+  /* The block spans the full width under the map, so every column fits; the
+     rows scroll inside it instead of growing the page by every cell. */
+  height: clamp(320px, 52vh, 620px);
+  /* The table is taller than the card it scrolls inside. Without paint
+     containment its overflow still counts towards the document height, which
+     made the console page scroll into a screen of empty background. */
+  contain: paint;
 }
 
 .header {
@@ -16,7 +23,7 @@
 
 .heading {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   font-weight: var(--weight-medium);
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -24,7 +31,7 @@
 }
 
 .count {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -32,15 +39,18 @@
 .cell {
   display: flex;
   align-items: baseline;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
   min-width: 0;
 }
 
 .cellName {
+  /* The road name wraps instead of being cut when the list column is narrow,
+     which the wider rail now makes more likely. */
+  overflow-wrap: anywhere;
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
   color: var(--text-primary);
-  white-space: nowrap;
 }
 
 .cellId {
@@ -71,7 +81,7 @@
   align-items: center;
   gap: var(--space-1);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   color: var(--text-secondary);
   white-space: nowrap;
 }
@@ -110,7 +120,7 @@
 
 .barLabel {
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: var(--text-2xs);
   line-height: 1;
   color: var(--text-disabled);
 }

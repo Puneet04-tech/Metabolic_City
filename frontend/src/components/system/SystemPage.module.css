@@ -32,7 +32,7 @@
 
 .kicker {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.13em;
   text-transform: uppercase;
   color: var(--accent-text);

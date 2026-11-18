@@ -1,6 +1,8 @@
 .shell {
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  /* Wide enough for the wordmark and its tagline on one line at the desktop
+     type scale; at 236px the brand spilled under the main column. */
+  grid-template-columns: 320px minmax(0, 1fr);
   min-height: 100dvh;
   background: transparent;
 }
@@ -70,11 +72,29 @@
 
 .brandMeta {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-disabled);
-  white-space: nowrap;
+  /* Wraps rather than spilling out of the rail at the larger text sizes. */
+  white-space: normal;
+}
+
+.textSize {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: calc(var(--space-4) * -1);
+  padding: 0 var(--space-2);
+}
+
+.textSizeLabel {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-disabled);
 }
 
 .context {
@@ -89,7 +109,7 @@
 
 .contextLabel {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--text-disabled);
@@ -107,7 +127,7 @@
 .cityCode {
   overflow: hidden;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   color: var(--text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -122,7 +142,7 @@
 .navLabel {
   padding: 0 var(--space-3);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--text-disabled);
@@ -232,17 +252,17 @@
 }
 
 .userName {
-  overflow: hidden;
-  max-width: 100px;
-  font-size: 11px;
+  /* The rail is the only width limit, and a name that does not fit wraps
+     instead of being cut off at this type size. */
+  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
   font-weight: var(--weight-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.25;
 }
 
 .userRole {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   color: var(--text-disabled);
 }
 
@@ -271,7 +291,7 @@
 
 .footerNote {
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.04em;
   color: var(--text-disabled);
 }
@@ -285,7 +305,7 @@
 
 @media (max-width: 1100px) {
   .shell {
-    grid-template-columns: 210px minmax(0, 1fr);
+    grid-template-columns: 306px minmax(0, 1fr);
   }
 
   .wordmark {
@@ -322,6 +342,18 @@
   }
 
   .brandMeta {
+    display: none;
+  }
+
+  .textSize {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    margin-top: 0;
+    padding: 0;
+  }
+
+  .textSizeLabel {
     display: none;
   }
 
@@ -436,6 +468,6 @@
   }
 
   .navLink {
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
 }

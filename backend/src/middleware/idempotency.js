@@ -60,7 +60,7 @@ export function idempotencyMiddleware(req, res, next) {
           console.error('[Idempotency] Failed to cache response:', err.message);
         });
 
-        originalJson.call(this, data);
+        return originalJson.call(this, data);
       };
 
       // Override send to capture response
@@ -79,7 +79,7 @@ export function idempotencyMiddleware(req, res, next) {
           console.error('[Idempotency] Failed to cache response:', err.message);
         });
 
-        originalSend.call(this, data);
+        return originalSend.call(this, data);
       };
 
       next();

@@ -2,8 +2,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  height: 20px;
-  padding: 0 var(--space-2);
+  min-height: 24px;
+  padding: 2px var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   background: var(--surface-raised);

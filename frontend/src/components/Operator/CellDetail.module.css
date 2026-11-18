@@ -50,7 +50,7 @@
 
 .sectionTitle {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   font-weight: var(--weight-medium);
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -80,7 +80,7 @@
 
 .scoreCode {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   color: var(--text-disabled);
 }
 
@@ -109,7 +109,7 @@
 
 .scoreValue {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-secondary);
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -160,7 +160,7 @@
 
 .fact dt {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--text-disabled);
@@ -245,13 +245,13 @@
 }
 
 .sourceHint {
-  font-size: 10px;
+  font-size: var(--text-xs);
   line-height: var(--leading-normal);
   color: var(--text-secondary);
 }
 
 .observed {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-disabled);
 }
 
@@ -320,14 +320,14 @@
 }
 
 .alertDetail {
-  font-size: 10px;
+  font-size: var(--text-xs);
   line-height: var(--leading-normal);
   color: var(--text-secondary);
 }
 
 .alertScore {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -343,7 +343,7 @@
   border-radius: 3px;
   background: var(--surface);
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: var(--text-xs);
   cursor: pointer;
 }
 
@@ -353,7 +353,7 @@
 }
 
 .alertNote {
-  font-size: 10px;
+  font-size: var(--text-xs);
   line-height: var(--leading-normal);
   color: var(--text-disabled);
 }
@@ -376,7 +376,7 @@
 
 .forecastTime {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   color: var(--text-disabled);
 }
 
@@ -396,6 +396,6 @@
 }
 
 .forecastDetail {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-secondary);
 }

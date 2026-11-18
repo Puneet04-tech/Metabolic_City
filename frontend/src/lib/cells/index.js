@@ -93,13 +93,30 @@ export const cellRef = (id) => {
 };
 
 /**
+ * The real street a cell holds, when OpenStreetMap knows one.
+ *
+ * `context.streets` is assembled by the risk engine from the road segments
+ * inside the cell, so any name here is a genuine street name.
+ */
+export const cellStreet = (cell) => {
+  const streets = cell?.context?.streets;
+  if (!Array.isArray(streets)) return '';
+  const named = streets.find((street) => typeof street === 'string' && street.trim());
+  return named ? named.trim() : '';
+};
+
+/**
  * The one place a cell's display name is produced.
- * Returns a real locality when the data (or a lookup) provides one, and
- * falls back to the shortened H3 id — never an invented name.
+ *
+ * A locality set by the data wins, then the real street the cell holds, then a
+ * lookup if one is plugged in, and finally the shortened H3 id — never an
+ * invented name.
  */
 export const getCellLabel = (cell, lookup) => {
   if (!cell) return '';
   if (cell.locality) return cell.locality;
+  const street = cellStreet(cell);
+  if (street) return street;
   if (typeof lookup === 'function') {
     const resolved = lookup(cell);
     if (resolved) return resolved;

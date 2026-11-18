@@ -89,41 +89,46 @@ export default function Landing() {
         </div>
       ) : null}
 
-      <section className={styles.hero}>
-        <div className={styles.heroCopy}>
-          <p className={styles.eyebrow}>
-            <span className={styles.eyebrowRule} aria-hidden="true" />
-            Urban risk operations / field instrument
-          </p>
-          <h1 className={styles.heroTitle}>Know which cells need attention before the call comes in.</h1>
-          <p className={styles.heroSubhead}>
-            Metabolic City divides the city into H3 hexagons and scores each one from mobility, climate and
-            vulnerability data. Operators see what changed and why, then dispatch the crew that can act on it.
-          </p>
-          <div className={styles.heroActions}>
-            <Button variant="primary" href="/signup">
-              Create an account
-              <ArrowUpRight size={15} aria-hidden="true" />
-            </Button>
-            <Button variant="secondary" href="#how-it-works">
-              See how it works
-            </Button>
+      <div className={styles.page}>
+        {/* Side rails fill the empty gutters for the whole length of the page. */}
+        <div className={`${styles.rail} ${styles.railLeft}`} aria-hidden="true" />
+        <div className={`${styles.rail} ${styles.railRight}`} aria-hidden="true" />
+
+        <section className={styles.hero}>
+          <div className={styles.heroCopy}>
+            <p className={styles.eyebrow}>
+              <span className={styles.eyebrowRule} aria-hidden="true" />
+              Urban risk operations / field instrument
+            </p>
+            <h1 className={styles.heroTitle}>Know which cells need attention before the call comes in.</h1>
+            <p className={styles.heroSubhead}>
+              Metabolic City divides the city into H3 hexagons and scores each one from mobility, climate and
+              vulnerability data. Operators see what changed and why, then dispatch the crew that can act on it.
+            </p>
+            <div className={styles.heroActions}>
+              <Button variant="primary" href="/signup">
+                Create an account
+                <ArrowUpRight size={15} aria-hidden="true" />
+              </Button>
+              <Button variant="secondary" href="#how-it-works">
+                See how it works
+              </Button>
+            </div>
+            <dl className={styles.heroFacts}>
+              <div>
+                <dt>Unit</dt>
+                <dd>H3 hexagon</dd>
+              </div>
+              <div>
+                <dt>Score</dt>
+                <dd>Deterministic</dd>
+              </div>
+              <div>
+                <dt>Decision</dt>
+                <dd>Human</dd>
+              </div>
+            </dl>
           </div>
-          <dl className={styles.heroFacts}>
-            <div>
-              <dt>Unit</dt>
-              <dd>H3 hexagon</dd>
-            </div>
-            <div>
-              <dt>Score</dt>
-              <dd>Deterministic</dd>
-            </div>
-            <div>
-              <dt>Decision</dt>
-              <dd>Human</dd>
-            </div>
-          </dl>
-        </div>
 
         <figure className={styles.heroPlate}>
           <div className={styles.plateFrame}>
@@ -139,132 +144,133 @@ export default function Landing() {
             <span>Bhopal · Indore · Sehore</span>
           </figcaption>
         </figure>
-      </section>
+        </section>
 
-      <section className={styles.process} aria-label="How the platform works">
-        {PROCESS.map(([index, title, body]) => (
-          <div key={index} className={styles.processStep}>
-            <span className={styles.processIndex}>{index}</span>
-            <span className={styles.processTitle}>{title}</span>
-            <span className={styles.processBody}>{body}</span>
-          </div>
-        ))}
-      </section>
-
-      <section className={styles.section} id="capabilities">
-        <div className={styles.sectionHeading}>
-          <p className={styles.sectionKicker}>01 / Capabilities</p>
-          <h2 className={styles.sectionTitle}>A working loop, not a wall of charts.</h2>
-          <p className={styles.sectionIntro}>
-            Three things happen in order: readings are collected per cell, cells are scored, and a response is
-            dispatched against the ones that need it.
-          </p>
-        </div>
-        <div className={styles.featureList}>
-          {CAPABILITIES.map((item, index) => (
-            <article key={item.title} className={styles.feature}>
-              <span className={styles.featureIndex}>{String(index + 1).padStart(2, '0')}</span>
-              <span className={styles.featureIcon}>
-                <item.icon size={20} strokeWidth={1.6} aria-hidden="true" />
-              </span>
-              <div className={styles.featureText}>
-                <h3 className={styles.featureTitle}>{item.title}</h3>
-                <p className={styles.featureBody}>{item.body}</p>
-              </div>
-            </article>
+        <section className={styles.process} aria-label="How the platform works">
+          {PROCESS.map(([index, title, body]) => (
+            <div key={index} className={styles.processStep}>
+              <span className={styles.processIndex}>{index}</span>
+              <span className={styles.processTitle}>{title}</span>
+              <span className={styles.processBody}>{body}</span>
+            </div>
           ))}
-        </div>
-      </section>
+        </section>
 
-      <section className={styles.section} id="roles">
-        <div className={styles.sectionHeading}>
-          <p className={styles.sectionKicker}>02 / Roles</p>
-          <h2 className={styles.sectionTitle}>Who uses it</h2>
-          <p className={styles.sectionIntro}>Three roles share one record of what the city is doing right now.</p>
-        </div>
-        <div className={styles.roleGrid}>
-          {ROLES.map((role, index) => (
-            <article key={role.title} className={styles.roleCard}>
-              <div className={styles.roleTop}>
-                <span className={styles.roleIndex}>0{index + 1}</span>
-                <span className={styles.roleNote}>{role.note}</span>
-              </div>
-              <h3 className={styles.roleTitle}>{role.title}</h3>
-              <p className={styles.roleBody}>{role.body}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className={styles.section} id="how-it-works">
-        <div className={styles.sectionHeading}>
-          <p className={styles.sectionKicker}>03 / Platform</p>
-          <h2 className={styles.sectionTitle}>How the scoring works</h2>
-          <p className={styles.sectionIntro}>
-            The same numbers run in the console, in the field app and in the analytics, so a risk score means one
-            thing everywhere.
-          </p>
-        </div>
-
-        <div className={styles.platformGrid}>
-          <aside className={styles.formulaPanel}>
-            <span className={styles.formulaLabel}>Composite risk</span>
-            <p className={styles.formula}>Rc = Wm·Sm + Wc·Sc + Wv·Sv</p>
-            <dl className={styles.formulaFacts}>
-              <div>
-                <dt>Wm / Wc / Wv</dt>
-                <dd>Municipal weights</dd>
-              </div>
-              <div>
-                <dt>Sm / Sc / Sv</dt>
-                <dd>Mobility · climate · vulnerability</dd>
-              </div>
-              <div>
-                <dt>Window</dt>
-                <dd>60 minutes · 30-minute half-life</dd>
-              </div>
-            </dl>
-            <p className={styles.formulaNote}>
-              A score without its evidence is not an operational answer. Every cell keeps the sources, age and
-              confidence behind the number.
+        <section className={styles.section} id="capabilities">
+          <div className={styles.sectionHeading}>
+            <p className={styles.sectionKicker}>01 / Capabilities</p>
+            <h2 className={styles.sectionTitle}>A working loop, not a wall of charts.</h2>
+            <p className={styles.sectionIntro}>
+              Three things happen in order: readings are collected per cell, cells are scored, and a response is
+              dispatched against the ones that need it.
             </p>
-          </aside>
-
-          <div className={styles.scoringList}>
-            {SCORING.map((item) => (
-              <article key={item.title} className={styles.scoringRow}>
-                <ShieldCheck className={styles.scoringIcon} size={18} strokeWidth={1.6} aria-hidden="true" />
-                <div>
-                  <h3 className={styles.scoringTitle}>{item.title}</h3>
-                  <p className={styles.scoringBody}>{item.body}</p>
+          </div>
+          <div className={styles.featureList}>
+            {CAPABILITIES.map((item, index) => (
+              <article key={item.title} className={styles.feature}>
+                <span className={styles.featureIndex}>{String(index + 1).padStart(2, '0')}</span>
+                <span className={styles.featureIcon}>
+                  <item.icon size={20} strokeWidth={1.6} aria-hidden="true" />
+                </span>
+                <div className={styles.featureText}>
+                  <h3 className={styles.featureTitle}>{item.title}</h3>
+                  <p className={styles.featureBody}>{item.body}</p>
                 </div>
               </article>
             ))}
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section className={styles.closing}>
-        <div>
-          <p className={styles.closingKicker}>Ready when the city is</p>
-          <h2 className={styles.closingTitle}>Set up your municipality&rsquo;s risk picture.</h2>
-        </div>
-        <div className={styles.closingSide}>
-          <p className={styles.closingBody}>
-            Create an account with your city code and you can open the console and see the cells that are already
-            reporting.
-          </p>
-          <div className={styles.closingActions}>
-            <Button variant="primary" href="/signup">
-              Create an account
-              <ArrowUpRight size={15} aria-hidden="true" />
-            </Button>
-            <Button variant="secondary" href="#roles">
-              See the roles
-            </Button>
+        <section className={styles.section} id="roles">
+          <div className={styles.sectionHeading}>
+            <p className={styles.sectionKicker}>02 / Roles</p>
+            <h2 className={styles.sectionTitle}>Who uses it</h2>
+            <p className={styles.sectionIntro}>Three roles share one record of what the city is doing right now.</p>
           </div>
-        </div>
-      </section>
+          <div className={styles.roleGrid}>
+            {ROLES.map((role, index) => (
+              <article key={role.title} className={styles.roleCard}>
+                <div className={styles.roleTop}>
+                  <span className={styles.roleIndex}>0{index + 1}</span>
+                  <span className={styles.roleNote}>{role.note}</span>
+                </div>
+                <h3 className={styles.roleTitle}>{role.title}</h3>
+                <p className={styles.roleBody}>{role.body}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className={styles.section} id="how-it-works">
+          <div className={styles.sectionHeading}>
+            <p className={styles.sectionKicker}>03 / Platform</p>
+            <h2 className={styles.sectionTitle}>How the scoring works</h2>
+            <p className={styles.sectionIntro}>
+              The same numbers run in the console, in the field app and in the analytics, so a risk score means one
+              thing everywhere.
+            </p>
+          </div>
+
+          <div className={styles.platformGrid}>
+            <aside className={styles.formulaPanel}>
+              <span className={styles.formulaLabel}>Composite risk</span>
+              <p className={styles.formula}>Rc = Wm·Sm + Wc·Sc + Wv·Sv</p>
+              <dl className={styles.formulaFacts}>
+                <div>
+                  <dt>Wm / Wc / Wv</dt>
+                  <dd>Municipal weights</dd>
+                </div>
+                <div>
+                  <dt>Sm / Sc / Sv</dt>
+                  <dd>Mobility · climate · vulnerability</dd>
+                </div>
+                <div>
+                  <dt>Window</dt>
+                  <dd>60 minutes · 30-minute half-life</dd>
+                </div>
+              </dl>
+              <p className={styles.formulaNote}>
+                A score without its evidence is not an operational answer. Every cell keeps the sources, age and
+                confidence behind the number.
+              </p>
+            </aside>
+
+            <div className={styles.scoringList}>
+              {SCORING.map((item) => (
+                <article key={item.title} className={styles.scoringRow}>
+                  <ShieldCheck className={styles.scoringIcon} size={18} strokeWidth={1.6} aria-hidden="true" />
+                  <div>
+                    <h3 className={styles.scoringTitle}>{item.title}</h3>
+                    <p className={styles.scoringBody}>{item.body}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className={styles.closing}>
+          <div>
+            <p className={styles.closingKicker}>Ready when the city is</p>
+            <h2 className={styles.closingTitle}>Set up your municipality&rsquo;s risk picture.</h2>
+          </div>
+          <div className={styles.closingSide}>
+            <p className={styles.closingBody}>
+              Create an account with your city code and you can open the console and see the cells that are already
+              reporting.
+            </p>
+            <div className={styles.closingActions}>
+              <Button variant="primary" href="/signup">
+                Create an account
+                <ArrowUpRight size={15} aria-hidden="true" />
+              </Button>
+              <Button variant="secondary" href="#roles">
+                See the roles
+              </Button>
+            </div>
+          </div>
+        </section>
+      </div>
     </MarketingShell>
   );
 }

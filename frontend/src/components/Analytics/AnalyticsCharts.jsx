@@ -241,7 +241,7 @@ export const TelemetryByHourChart = memo(function TelemetryByHourChart({ telemet
             <Label value="Readings" position="insideLeft" angle={-90} style={theme.axis.tick} />
           </YAxis>
           <Tooltip {...theme.tooltip} cursor={theme.tooltip.cursor} />
-          <Legend wrapperStyle={{ fontSize: 12, color: theme.colors.neutral }} />
+          <Legend wrapperStyle={{ fontSize: 13, color: theme.colors.neutral }} />
           {sources.map((source, index) => (
             <Bar
               key={source}

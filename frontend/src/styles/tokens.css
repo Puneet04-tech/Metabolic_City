@@ -38,9 +38,9 @@
   --relative-5: #e8652f;
 
   /* ---------- Text ---------- */
-  --text-primary: #f1eee5;
-  --text-secondary: #a6b0a4;
-  --text-disabled: #6d786d;
+  --text-primary: #f6f3ea;
+  --text-secondary: #c8d2c5;
+  --text-disabled: #9aa697;
   --text-on-accent: #160b05;
   --text-on-status: #ffffff;
 
@@ -98,18 +98,21 @@
   --font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
 
-  --text-2xs: 11px;
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-md: 15px;
-  --text-lg: 19px;
-  --text-xl: 24px;
-  --text-2xl: 32px;
-  --text-3xl: 52px;
+  /* Every size is a base step times the reader's chosen text scale, so the
+     whole interface can grow without touching the layout or the spacing. */
+  --text-scale: 1;
+  --text-2xs: calc(14px * var(--text-scale));
+  --text-xs: calc(16px * var(--text-scale));
+  --text-sm: calc(17px * var(--text-scale));
+  --text-md: calc(18px * var(--text-scale));
+  --text-lg: calc(23px * var(--text-scale));
+  --text-xl: calc(30px * var(--text-scale));
+  --text-2xl: calc(38px * var(--text-scale));
+  --text-3xl: calc(58px * var(--text-scale));
 
-  --leading-tight: 1.18;
-  --leading-normal: 1.5;
-  --leading-relaxed: 1.65;
+  --leading-tight: 1.2;
+  --leading-normal: 1.55;
+  --leading-relaxed: 1.7;
 
   --weight-regular: 400;
   --weight-medium: 500;
@@ -164,9 +167,9 @@
   --relative-4: #b5784d;
   --relative-5: #a94116;
 
-  --text-primary: #141a15;
-  --text-secondary: #4d574c;
-  --text-disabled: #626d60;
+  --text-primary: #10160f;
+  --text-secondary: #39432f;
+  --text-disabled: #4f5c4b;
   --text-on-accent: #ffffff;
   --text-on-status: #ffffff;
 
@@ -196,4 +199,30 @@
 
   --shadow-overlay: 0 18px 44px rgba(43, 52, 42, 0.2), 0 2px 6px rgba(43, 52, 42, 0.12);
   --shadow-panel: 0 1px 2px rgba(43, 52, 42, 0.08), 0 8px 24px rgba(43, 52, 42, 0.05);
+}
+
+/* Desktop reading scale. The layout is identical, but the text steps up once
+   on a wide screen: 18px body copy and 14px labels, which is where long
+   paragraphs and uppercase eyebrows stop feeling like fine print. */
+@media (min-width: 1100px) {
+  :root,
+  :root[data-theme='dark'],
+  :root[data-theme='light'] {
+    --text-2xs: calc(15px * var(--text-scale));
+    --text-xs: calc(17px * var(--text-scale));
+    --text-sm: calc(19px * var(--text-scale));
+    --text-md: calc(20px * var(--text-scale));
+    --text-lg: calc(26px * var(--text-scale));
+    --text-xl: calc(32px * var(--text-scale));
+  }
+}
+
+/* Reader text size, set from the rail control. These are font sizes only:
+   nothing is zoomed or scaled, so the layout keeps its proportions. */
+:root[data-text-scale='large'] {
+  --text-scale: 1.08;
+}
+
+:root[data-text-scale='largest'] {
+  --text-scale: 1.16;
 }

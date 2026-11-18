@@ -116,6 +116,16 @@ describe('getCellLabel', () => {
     expect(getCellLabel({ h3Index: '883d914f17bffff', locality: 'Zone 4' })).toBe('Zone 4');
   });
 
+  it('uses the real street the cell holds', () => {
+    const cell = { h3Index: '883d914f17bffff', context: { streets: ['Bhadbhada Road'] } };
+    expect(getCellLabel(cell)).toBe('Bhadbhada Road');
+  });
+
+  it('falls back to the id when the streets are unnamed', () => {
+    const cell = { h3Index: '883d914f17bffff', context: { streets: ['', '  '] } };
+    expect(getCellLabel(cell)).toBe('883d…fff');
+  });
+
   it('uses a lookup when one is supplied', () => {
     const lookup = (cell) => (cell.h3Index === 'x' ? 'Ward 7' : null);
     expect(getCellLabel({ h3Index: 'x' }, lookup)).toBe('Ward 7');

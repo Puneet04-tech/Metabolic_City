@@ -8,6 +8,8 @@ import {
   cellRef,
   cellScore,
   compareCells,
+  getCellLabel,
+  shortenCellId,
   LENS_CODES,
   LENS_NAMES,
 } from '../../lib/cells/index.js';
@@ -108,20 +110,29 @@ export default function CellList({
     {
       key: 'label',
       header: 'Cell',
-      width: '36%',
+      width: '40%',
       sortable: true,
-      sortValue: (row) => row.h3Index ?? '',
-      render: (row) => (
-        <span className={styles.cell}>
-          <span className={styles.cellName}>Cell</span>
-          <CopyableId
-            id={row.h3Index}
-            short={cellRef(row.h3Index)}
-            label="cell identifier"
-            className={styles.cellId}
-          />
-        </span>
-      ),
+      sortValue: (row) => getCellLabel(row).toLowerCase(),
+      // `getCellLabel` returns the real street from the cell's own data, or
+      // the shortened id when OpenStreetMap has no name for it. A cell with
+      // no name says "Cell" rather than repeating the identifier twice.
+      render: (row) => {
+        const label = getCellLabel(row);
+        const named = label !== shortenCellId(row.h3Index);
+        return (
+          <span className={styles.cell}>
+            <span className={styles.cellName} title={named ? label : row.h3Index}>
+              {named ? label : 'Cell'}
+            </span>
+            <CopyableId
+              id={row.h3Index}
+              short={cellRef(row.h3Index)}
+              label="cell identifier"
+              className={styles.cellId}
+            />
+          </span>
+        );
+      },
     },
     {
       key: 'score',
@@ -172,6 +183,7 @@ export default function CellList({
 
       <DataTable
         fill
+        fixedLayout
         columns={columns}
         rows={cells}
         sort={sort}

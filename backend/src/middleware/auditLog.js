@@ -62,7 +62,9 @@ export function auditLogMiddleware(req, res, next) {
       });
     }
 
-    originalSend.call(this, data);
+    // Return the result: routes use `if (sendValidationError(...)) return;`,
+    // which only stops when res.send/res.json hand the response back.
+    return originalSend.call(this, data);
   };
 
   next();

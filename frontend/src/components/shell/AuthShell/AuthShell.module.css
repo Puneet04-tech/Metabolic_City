@@ -1,6 +1,6 @@
 .shell {
   display: grid;
-  grid-template-columns: minmax(340px, 0.88fr) minmax(480px, 1.12fr);
+  grid-template-columns: minmax(340px, 0.88fr) minmax(560px, 1.12fr);
   min-height: 100dvh;
   background: var(--bg);
 }
@@ -126,7 +126,7 @@
 .plateKicker,
 .plateFoot {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: color-mix(in srgb, var(--artwork-ink) 55%, transparent);
@@ -158,7 +158,7 @@
 .card {
   display: grid;
   gap: var(--space-6);
-  width: min(100%, 440px);
+  width: min(100%, 600px);
   padding: var(--space-8);
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
@@ -198,7 +198,7 @@
 
 .eyebrow {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.13em;
   text-transform: uppercase;
   color: var(--accent-text);

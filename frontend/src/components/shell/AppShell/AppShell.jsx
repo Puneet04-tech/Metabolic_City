@@ -17,6 +17,7 @@ import {
 } from '../../ui/DropdownMenu/DropdownMenu';
 import BrandMark from '../../ui/BrandMark/BrandMark';
 import ThemeToggle from '../../ui/ThemeToggle/ThemeToggle';
+import TextSizeControl from '../../ui/TextSizeControl/TextSizeControl';
 import { roleLabel } from '../../../lib/roles.js';
 import { cn } from '../../ui/cn';
 import styles from './AppShell.module.css';
@@ -60,6 +61,11 @@ export default function AppShell({
             <span className={styles.brandMeta}>Urban risk operations</span>
           </span>
         </Link>
+
+        <div className={styles.textSize}>
+          <span className={styles.textSizeLabel}>Text size</span>
+          <TextSizeControl />
+        </div>
 
         <div className={styles.context}>
           <span className={styles.contextLabel}>Current workspace</span>

@@ -40,7 +40,7 @@
 
 .sum {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--caution-text);
 }
 
@@ -81,7 +81,7 @@
 
 .previewTitle {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-disabled);
@@ -105,7 +105,7 @@
 
 .previewFacts dt {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--text-disabled);
@@ -164,7 +164,7 @@
 }
 
 .audit {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-secondary);
 }
 

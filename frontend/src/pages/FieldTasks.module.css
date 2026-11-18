@@ -38,7 +38,7 @@
 
 .briefingKicker {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--accent-text);
@@ -54,7 +54,7 @@
 }
 
 .briefingBody {
-  font-size: 10px;
+  font-size: var(--text-xs);
   line-height: var(--leading-normal);
   color: var(--text-secondary);
 }
@@ -73,7 +73,7 @@
 .count {
   margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -85,7 +85,7 @@
 
 .syncing {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   color: var(--accent-text);
 }
 

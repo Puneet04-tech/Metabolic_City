@@ -63,7 +63,7 @@ export const getChartTheme = () => {
     },
     axis: {
       stroke: tokens['--text-secondary'],
-      tick: { fill: tokens['--text-secondary'], fontSize: 11 },
+      tick: { fill: tokens['--text-secondary'], fontSize: 15 },
     },
     tooltip: {
       contentStyle: {
@@ -71,7 +71,7 @@ export const getChartTheme = () => {
         border: `1px solid ${tokens['--border-strong']}`,
         borderRadius: '8px',
         color: tokens['--text-primary'],
-        fontSize: 12,
+        fontSize: 15,
         boxShadow: tokens['--shadow-overlay'],
       },
       itemStyle: { color: tokens['--text-primary'] },

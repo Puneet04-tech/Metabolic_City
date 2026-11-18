@@ -30,6 +30,35 @@
   background: var(--surface-sunken);
 }
 
+/* The label that follows the pointer and names the cell under it. */
+.hover {
+  position: absolute;
+  z-index: 520;
+  display: grid;
+  gap: 1px;
+  max-width: 240px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-overlay);
+  pointer-events: none;
+}
+
+.hoverName {
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--text-primary);
+}
+
+.hoverMeta {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 .legend {
   position: absolute;
   bottom: var(--space-3);
@@ -46,7 +75,7 @@
   background: var(--surface-scrim);
   box-shadow: var(--shadow-overlay);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   color: var(--text-secondary);
 }
 
@@ -55,7 +84,7 @@
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--border);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   font-weight: var(--weight-medium);
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -148,7 +177,7 @@
   border-radius: var(--radius-control) 0 0 0;
   background: var(--surface-scrim);
   color: var(--text-secondary);
-  font-size: 9px;
+  font-size: var(--text-2xs);
 }
 
 .wrapper :global(.leaflet-control-attribution a) {
