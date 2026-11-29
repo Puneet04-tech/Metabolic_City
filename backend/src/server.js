@@ -49,16 +49,7 @@ app.set('trust proxy', 1);
 // Helmet.js for security headers, CSP, HSTS
 app.use(
   helmet({
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", 'data:', 'https://tile.openstreetmap.org', 'https://*.tile.openstreetmap.org'],
-        connectSrc: ["'self'"],
-        fontSrc: ["'self'", 'data:'],
-      },
-    },
+    contentSecurityPolicy: false, // Disable for now - frontend inline scripts need adjustment
     crossOriginEmbedderPolicy: false,
     strictTransportSecurity: isProd ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
     referrerPolicy: { policy: 'no-referrer' },
