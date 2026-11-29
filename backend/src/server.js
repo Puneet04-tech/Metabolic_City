@@ -32,6 +32,7 @@ import systemRoutes from './routes/system.js';
 import { startAlertMonitor, stopAlertMonitor } from './services/alertService.js';
 import { startForecastVerifier, stopForecastVerifier } from './services/forecastAudit.js';
 import intelligenceRoutes from './routes/intelligence.js';
+import { allowedOrigins, isAllowedOrigin, sameHost } from './config/origins.js';
 
 dotenv.config();
 
@@ -58,24 +59,34 @@ app.use(
 
 // PRINCIPLE: Security - Defense in Depth (Layer 2: CORS)
 // Strict CORS allow-list. Never allow '*' with credentials.
-const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:3000')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+// Requests that come from this service's own host are always allowed: the
+// single-service deploy serves the SPA from this very origin, and Vite marks
+// its assets `crossorigin`, so the browser sends an Origin header even for
+// /assets/*.css and /assets/*.js. Rejecting those 403s the app's own CSS/JS.
+const sharedCorsOptions = {
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  credentials: true,
+  maxAge: 86400,
+};
 
 app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin) return callback(null, true); // Allow non-browser (curl, server-to-server)
-      if (allowedOrigins.includes(origin)) return callback(null, true);
-      return callback(new Error('Not allowed by CORS'));
-    },
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-    credentials: true,
-    maxAge: 86400,
+  cors((req, callback) => {
+    callback(null, {
+      ...sharedCorsOptions,
+      origin(origin, done) {
+        // No Origin means a non-browser client (curl, health check, server-to-server).
+        if (isAllowedOrigin(origin)) return done(null, true);
+        if (sameHost(origin, req.get('host'))) return done(null, true); // same-origin asset/API call
+        return done(new Error('Not allowed by CORS'));
+      },
+    });
   })
 );
+
+if (isProd) {
+  console.log('[cors] Allowed browser origins:', allowedOrigins.join(', ') || '(none configured)');
+}
 
 app.use(express.json({ limit: '100kb' }));
 app.use(morgan(isProd ? 'combined' : 'dev'));
@@ -148,9 +159,11 @@ app.use('/api/v1/intelligence', intelligenceRoutes);
 
 // Single-service deploy: serve the built frontend when it exists.
 // In development there is no dist folder, so Vite dev server is used instead.
-const frontendDist =
-  process.env.FRONTEND_DIST ||
-  path.resolve(process.cwd(), '../frontend/dist');
+// res.sendFile() requires an absolute path, so resolve FRONTEND_DIST here
+// instead of trusting the env var to be absolute.
+const frontendDist = path.resolve(
+  process.env.FRONTEND_DIST || path.join(process.cwd(), '../frontend/dist')
+);
 console.log('[server] Frontend dist path:', frontendDist, 'exists:', existsSync(frontendDist));
 if (existsSync(frontendDist)) {
   // Force correct MIME types BEFORE static serving
@@ -178,8 +191,14 @@ if (existsSync(frontendDist)) {
     next();
   });
   app.use(express.static(frontendDist));
-  app.get('*', (req, res) => {
-    res.sendFile(path.join(frontendDist, 'index.html'));
+  // SPA fallback: only real client routes get the shell. API paths and requests
+  // for a file (a missing .css/.js) must not be answered with index.html,
+  // otherwise the browser rejects the response on its MIME type.
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path === '/health' || path.extname(req.path)) {
+      return next();
+    }
+    return res.sendFile(path.join(frontendDist, 'index.html'));
   });
 } else {
   console.warn('[server] Frontend dist not found at', frontendDist, '- SPA routes will not work');
@@ -191,10 +210,16 @@ app.use('/api', (req, res) => {
   res.status(404).json({ message: 'Not found' });
 });
 
+// 404 for everything else (missing asset, unknown non-API path).
+app.use((req, res) => {
+  res.status(404).json({ message: 'Not found' });
+});
+
 // PRINCIPLE: Security - Defense in Depth (Layer 7: Error Handling)
 // PRINCIPLE: Maintainability - Centralized Error Handler
 // Centralized error handler (do not leak internals in production).
 app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
   if (err.type === 'entity.too.large') {
     return res.status(413).json({ message: 'Request body too large.' });
   }

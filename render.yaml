@@ -56,10 +56,13 @@ services:
       # Same-origin deploy: the SPA calls /api on this same service.
       - key: VITE_API_URL
         value: /api
+      # Must match the URL the browser actually uses. The app also allows its
+      # own host and Render's RENDER_EXTERNAL_URL automatically (see
+      # backend/src/config/origins.js), so a renamed service still works.
       - key: CORS_ORIGINS
-        value: https://metabolic-city-api.onrender.com
+        value: https://metabolic-city.onrender.com
       - key: FRONTEND_URL
-        value: https://metabolic-city-api.onrender.com
+        value: https://metabolic-city.onrender.com
       - key: REDIS_ENABLED
         value: "false"
       - key: INTELLIGENCE_SERVICE_URL

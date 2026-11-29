@@ -3,6 +3,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import Redis from 'ioredis';
 import mongoose from 'mongoose';
 import { listActiveCells } from '../engine/risk.js';
+import { isAllowedOrigin, sameHost } from '../config/origins.js';
 
 /**
  * Distributed WebSocket Stream Manager
@@ -23,10 +24,20 @@ let cellRefreshTimer = null;
  */
 export async function initializeStreamServer(server) {
   const redisEnabled = process.env.REDIS_ENABLED === 'true' && Boolean(process.env.REDIS_URL);
+  // The SPA is served from this same host, so same-origin handshakes must be
+  // allowed too. CORS merely reflects the request origin here; allowRequest is
+  // the actual gate, which keeps the allow-list behaviour for other origins.
   const adapterOptions = {
     cors: {
-      origin: process.env.CORS_ORIGINS?.split(',') || '*',
+      origin: true,
       methods: ['GET', 'POST'],
+      credentials: true,
+    },
+    allowRequest: (req, callback) => {
+      const origin = req.headers.origin;
+      if (isAllowedOrigin(origin)) return callback(null, true);
+      if (sameHost(origin, req.headers.host)) return callback(null, true);
+      return callback(null, false);
     },
   };
 
