@@ -4,6 +4,9 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
+import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { rateLimit } from 'express-rate-limit';
 import authRoutes from './routes/auth.js';
 import telemetryRoutes from './routes/telemetry.js';
@@ -46,7 +49,16 @@ app.set('trust proxy', 1);
 // Helmet.js for security headers, CSP, HSTS
 app.use(
   helmet({
-    contentSecurityPolicy: isProd ? undefined : false,
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'https://tile.openstreetmap.org', 'https://*.tile.openstreetmap.org'],
+        connectSrc: ["'self'"],
+        fontSrc: ["'self'", 'data:'],
+      },
+    },
     crossOriginEmbedderPolicy: false,
     strictTransportSecurity: isProd ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
     referrerPolicy: { policy: 'no-referrer' },
@@ -148,6 +160,18 @@ app.use('/api/v1/intelligence', intelligenceRoutes);
 app.use('/api', (req, res) => {
   res.status(404).json({ message: 'Not found' });
 });
+
+// Single-service deploy: serve the built frontend when it exists.
+// In development there is no dist folder, so Vite dev server is used instead.
+const frontendDist =
+  process.env.FRONTEND_DIST ||
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../frontend/dist');
+if (existsSync(frontendDist)) {
+  app.use(express.static(frontendDist));
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(frontendDist, 'index.html'));
+  });
+}
 
 // PRINCIPLE: Security - Defense in Depth (Layer 7: Error Handling)
 // PRINCIPLE: Maintainability - Centralized Error Handler

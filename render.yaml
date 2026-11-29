@@ -1,10 +1,41 @@
+# Render blueprint — Metabolic City
+# Two web services:
+#   1. metabolic-city-api  — Node backend AND built frontend in ONE service
+#   2. metabolic-city-intelligence — Python FastAPI service
+# Deploy: Render Dashboard → New → Blueprint → connect repo → it reads this file.
+# Secrets marked sync:false must be filled in the dashboard (or use env groups).
+
 services:
+  # ---------- Python intelligence service (deploy FIRST) ----------
+  - type: web
+    name: metabolic-city-intelligence
+    runtime: python
+    rootDir: python-service
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: MONGO_URI
+        sync: false
+      - key: INTELLIGENCE_ENV
+        value: production
+      - key: INTELLIGENCE_EMBEDDING_PROVIDER
+        value: cloudflare
+      - key: INTELLIGENCE_BRIEF_PROVIDER
+        value: cloudflare
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
+
+  # ---------- Node backend + built frontend (ONE web service) ----------
   - type: web
     name: metabolic-city-api
     runtime: node
-    rootDir: backend
-    buildCommand: npm ci
-    startCommand: npm start
+    # No rootDir: the build needs both frontend/ and backend/ from the repo root.
+    buildCommand: cd frontend && npm ci && npm run build && cd ../backend && npm ci
+    startCommand: cd backend && npm start
     healthCheckPath: /health
     autoDeploy: true
     envVars:
@@ -22,16 +53,19 @@ services:
         value: 15m
       - key: REFRESH_TOKEN_TTL
         value: 7d
+      # Same-origin deploy: the SPA calls /api on this same service.
+      - key: VITE_API_URL
+        value: /api
       - key: CORS_ORIGINS
-        sync: false
-        defaultValue: http://localhost:5173,https://your-vercel-app.vercel.app
+        value: https://metabolic-city-api.onrender.com
       - key: FRONTEND_URL
-        sync: false
-        defaultValue: https://your-vercel-app.vercel.app
+        value: https://metabolic-city-api.onrender.com
       - key: REDIS_ENABLED
         value: "false"
-      - key: REDIS_URL
-        sync: false
+      - key: INTELLIGENCE_SERVICE_URL
+        value: https://metabolic-city-intelligence.onrender.com
+      - key: INTELLIGENCE_TIMEOUT_MS
+        value: 10000
       - key: WEATHER_API_PROVIDER
         value: openmeteo
       - key: OPENMETEO_BASE_URL
@@ -56,6 +90,10 @@ services:
         value: 77.0816
       - key: TRANSIT_SIMULATION_ENABLED
         value: "false"
+      - key: OPENWEATHERMAP_API_KEY
+        sync: false
+      - key: WEATHERAPI_KEY
+        sync: false
       - key: TOMTOM_API_KEY
         sync: false
       - key: TOMTOM_SERVICE_KEY
@@ -67,17 +105,18 @@ services:
       - key: TRAFFIC_PROBES_PER_CITY
         value: 20
       - key: TRAFFIC_POLL_MINUTES
-        value: 60
+        value: 240
       - key: OPENMETEO_MONTHLY_LIMIT
         value: 8000
       - key: OSM_USER_AGENT
-        value: MetabolicCity/1.0 (urban risk operations; contact you@example.org)
+        value: MetabolicCity/1.0 (college demo; contact you@example.org)
       - key: OSM_NETWORK_RADIUS_DEG
         value: 0.08
       - key: OSM_NETWORK_REFRESH_DAYS
         value: 30
+      # 4-hour pipeline: cells stay fresh (<24h window) while API calls drop ~6x
       - key: PIPELINE_CYCLE_MINUTES
-        value: 10
+        value: 240
       - key: PIPELINE_ENABLED
         value: "true"
       - key: H3_RESOLUTION
