@@ -153,54 +153,31 @@ const frontendDist =
   path.resolve(process.cwd(), '../frontend/dist');
 console.log('[server] Frontend dist path:', frontendDist, 'exists:', existsSync(frontendDist));
 if (existsSync(frontendDist)) {
-  // Serve static files manually with explicit MIME types
-  app.use((req, res, next) => {
-    // Skip API routes
-    if (req.path.startsWith('/api')) return next();
-
-    const filePath = path.join(frontendDist, req.path);
-    const ext = path.extname(req.path).toLowerCase();
-
-    // MIME type map
-    const mimeTypes = {
-      '.html': 'text/html',
-      '.js': 'application/javascript',
-      '.css': 'text/css',
-      '.json': 'application/json',
-      '.png': 'image/png',
-      '.jpg': 'image/jpeg',
-      '.jpeg': 'image/jpeg',
-      '.gif': 'image/gif',
-      '.svg': 'image/svg+xml',
-      '.ico': 'image/x-icon',
-      '.woff': 'font/woff',
-      '.woff2': 'font/woff2',
-      '.ttf': 'font/ttf',
-      '.eot': 'application/vnd.ms-fontobject',
-      '.webmanifest': 'application/manifest+json',
-    };
-
-    const contentType = mimeTypes[ext] || 'application/octet-stream';
-
-    // Try to serve the file
-    readFile(filePath, (err, data) => {
-      if (err) {
-        // File not found - serve index.html for SPA routes
-        if (req.method === 'GET' && !req.path.includes('.')) {
-          readFile(path.join(frontendDist, 'index.html'), (err2, htmlData) => {
-            if (err2) return res.status(404).send('Not found');
-            res.setHeader('Content-Type', 'text/html');
-            res.send(htmlData);
-          });
-        } else {
-          res.status(404).send('Not found');
-        }
-        return;
-      }
-
-      res.setHeader('Content-Type', contentType);
-      res.send(data);
-    });
+  app.use(express.static(frontendDist, {
+    setHeaders: (res, filePath) => {
+      const ext = path.extname(filePath).toLowerCase();
+      const mimeTypes = {
+        '.html': 'text/html',
+        '.js': 'application/javascript',
+        '.css': 'text/css',
+        '.json': 'application/json',
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.gif': 'image/gif',
+        '.svg': 'image/svg+xml',
+        '.ico': 'image/x-icon',
+        '.woff': 'font/woff',
+        '.woff2': 'font/woff2',
+        '.ttf': 'font/ttf',
+        '.eot': 'application/vnd.ms-fontobject',
+        '.webmanifest': 'application/manifest+json',
+      };
+      res.setHeader('Content-Type', mimeTypes[ext] || 'application/octet-stream');
+    },
+  }));
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(frontendDist, 'index.html'));
   });
 } else {
   console.warn('[server] Frontend dist not found at', frontendDist, '- SPA routes will not work');
