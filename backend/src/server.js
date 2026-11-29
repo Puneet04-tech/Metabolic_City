@@ -53,7 +53,12 @@ app.use(
     contentSecurityPolicy: false, // Disable for now - frontend inline scripts need adjustment
     crossOriginEmbedderPolicy: false,
     strictTransportSecurity: isProd ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
-    referrerPolicy: { policy: 'no-referrer' },
+    // Keep the origin in the Referer of cross-site requests. Map tiles are
+    // fetched from a third-party tile server, and tile providers (including
+    // OpenStreetMap) identify the requesting app by that Referer. `no-referrer`
+    // made every tile request anonymous, which providers treat as an app that
+    // is not following their usage policy.
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   })
 );
 
