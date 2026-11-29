@@ -156,16 +156,10 @@ app.use('/api', (req, res) => {
 // In development there is no dist folder, so Vite dev server is used instead.
 const frontendDist =
   process.env.FRONTEND_DIST ||
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../frontend/dist');
+  path.resolve(process.cwd(), '../frontend/dist');
 console.log('[server] Frontend dist path:', frontendDist, 'exists:', existsSync(frontendDist));
 if (existsSync(frontendDist)) {
-  app.use(express.static(frontendDist, {
-    setHeaders: (res, path) => {
-      // Force correct MIME types for JS/CSS
-      if (path.endsWith('.js')) res.setHeader('Content-Type', 'application/javascript');
-      if (path.endsWith('.css')) res.setHeader('Content-Type', 'text/css');
-    },
-  }));
+  app.use(express.static(frontendDist));
   app.get('*', (req, res) => {
     res.sendFile(path.join(frontendDist, 'index.html'));
   });
