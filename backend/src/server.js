@@ -159,6 +159,15 @@ const frontendDist =
   path.resolve(process.cwd(), '../frontend/dist');
 console.log('[server] Frontend dist path:', frontendDist, 'exists:', existsSync(frontendDist));
 if (existsSync(frontendDist)) {
+  app.use((req, res, next) => {
+    // Force correct MIME types for Vite assets on Render
+    if (req.path.endsWith('.js')) res.setHeader('Content-Type', 'application/javascript');
+    if (req.path.endsWith('.css')) res.setHeader('Content-Type', 'text/css');
+    if (req.path.endsWith('.html')) res.setHeader('Content-Type', 'text/html');
+    if (req.path.endsWith('.svg')) res.setHeader('Content-Type', 'image/svg+xml');
+    if (req.path.endsWith('.json')) res.setHeader('Content-Type', 'application/json');
+    next();
+  });
   app.use(express.static(frontendDist));
   app.get('*', (req, res) => {
     res.sendFile(path.join(frontendDist, 'index.html'));
