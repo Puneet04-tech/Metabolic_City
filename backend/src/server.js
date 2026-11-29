@@ -146,12 +146,6 @@ app.use('/api/v1/alerts', alertRoutes);
 app.use('/api/v1/system', systemRoutes);
 app.use('/api/v1/intelligence', intelligenceRoutes);
 
-// PRINCIPLE: Usability - Error Handling
-// 404 for unknown API routes.
-app.use('/api', (req, res) => {
-  res.status(404).json({ message: 'Not found' });
-});
-
 // Single-service deploy: serve the built frontend when it exists.
 // In development there is no dist folder, so Vite dev server is used instead.
 const frontendDist =
@@ -211,6 +205,12 @@ if (existsSync(frontendDist)) {
 } else {
   console.warn('[server] Frontend dist not found at', frontendDist, '- SPA routes will not work');
 }
+
+// PRINCIPLE: Usability - Error Handling
+// 404 for unknown API routes.
+app.use('/api', (req, res) => {
+  res.status(404).json({ message: 'Not found' });
+});
 
 // PRINCIPLE: Security - Defense in Depth (Layer 7: Error Handling)
 // PRINCIPLE: Maintainability - Centralized Error Handler
