@@ -28,6 +28,21 @@ browser never calls this process directly.
 - **LangGraph multi-agent workflow**: detection, risk assessment, context
   retrieval, resource allocation, communication, execution, escalation and
   learning nodes. Runs are advisory only and recorded in `agent_runs`.
+- **Alert-driven operational risk**: the agents read the alert lifecycle
+  (`OPEN`/`ACKNOWLEDGED`, seen inside `ALERT_EXPIRY_MINUTES`, the Node alert
+  monitor's own 30-minute window) instead of the stored cell `alertScore`,
+  which outlives the alert. A live
+  9/10 road closure is CRITICAL even when the weighted composite is 1.5; a
+  cell whose 9/10 alert has been resolved or expired is reported as
+  `staleAlerts` and does not open a run.
+- **Autonomous execution**: those agents run on their own. A background
+  scheduler fires on urgent cells (effective risk at or above
+  `INTELLIGENCE_AUTONOMY_URGENT_RISK`) and sweeps the highest-risk cells on a
+  rotating cursor, with a per-cell cooldown, a per-cycle cap and an hourly
+  budget. A freshness gate skips any cell whose newest observation is older
+  than the evidence window; `/health` reports the gate and skipped counts, and
+  `/v1/overview` reports `operationalSignal` with the reason the agents are on
+  standby. Every run is stamped `trigger: autonomous` plus the reason.
 
 The playbook documents are templates authored for this project, not official
 municipal SOPs. Every retrieval response carries `isOfficial: false`.

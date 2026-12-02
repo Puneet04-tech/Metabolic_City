@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from .agents import latest_runs, run_workflow
+from .autonomy import autonomy_status, start_autonomy, stop_autonomy
 from .config import settings
 from .data_quality import telemetry_quality
 from .db import db, json_safe, ping, server_role
@@ -14,6 +15,7 @@ from .h3_service import all_cell_documents, cell_document, critical_hubs, graph_
 from .memory_service import build_memory
 from .rag_service import rebuild_knowledge, retrieve
 from .realtime import realtime_status, start_realtime, stop_realtime
+from .signals import active_alerts, evidence_summary
 
 
 app = FastAPI(
@@ -55,10 +57,15 @@ def startup() -> None:
         start_realtime()
     except Exception as error:
         print(f"[startup] Realtime sync not started: {error}")
+    try:
+        start_autonomy()
+    except Exception as error:
+        print(f"[startup] Autonomous agents not started: {error}")
 
 
 @app.on_event("shutdown")
 def shutdown() -> None:
+    stop_autonomy()
     stop_realtime()
 
 
@@ -75,6 +82,7 @@ def health() -> dict[str, Any]:
         "databaseMode": settings.mongo_mode,
         "databaseRole": server_role() if database_ready else "unavailable",
         "realtime": realtime_status(),
+        "autonomy": autonomy_status(),
         "features": {
             "cellMemory": True,
             "multiResolution": True,
@@ -149,7 +157,9 @@ def overview() -> dict[str, Any]:
             for cell in cells[:8]
         ],
         "criticalHubs": critical_hubs(6),
+        "operationalSignal": evidence_summary(),
         "realtime": realtime_status(),
+        "autonomy": autonomy_status(),
         "providers": {
             "embedding": settings.embedding_provider_name,
             "briefGeneration": settings.brief_provider_name,
@@ -200,7 +210,7 @@ def cell_intelligence(h3_index: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Cell not found")
     memory = build_memory(h3_index)
     context = cell.get("context") or {}
-    alerts = cell.get("alerts") or []
+    alerts = active_alerts(h3_index)
     query = " ".join(
         str(part or "")
         for part in (

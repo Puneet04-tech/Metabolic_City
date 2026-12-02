@@ -100,6 +100,48 @@ class Settings:
         )
         self.knowledge_rebuild_on_start = _env_bool("INTELLIGENCE_KNOWLEDGE_REBUILD_ON_START", True)
 
+        # Autonomous agents: the workflow runs on live state instead of waiting
+        # for an operator to press a button. Bounded by a cooldown and a budget
+        # so it cannot flood agent_runs or spend provider credits.
+        self.autonomy_enabled = _env_bool("INTELLIGENCE_AUTONOMY_ENABLED", True)
+        self.autonomy_interval_seconds = max(
+            30, int(os.getenv("INTELLIGENCE_AUTONOMY_INTERVAL_SECONDS", "120"))
+        )
+        self.autonomy_cooldown_minutes = max(
+            1, int(os.getenv("INTELLIGENCE_AUTONOMY_COOLDOWN_MINUTES", "20"))
+        )
+        self.autonomy_urgent_risk = float(os.getenv("INTELLIGENCE_AUTONOMY_URGENT_RISK", "5"))
+        self.autonomy_sweep_minutes = max(
+            1, int(os.getenv("INTELLIGENCE_AUTONOMY_SWEEP_MINUTES", "15"))
+        )
+        # Freshness window for cell telemetry. Active alerts use the Node
+        # alert monitor's own expiry window below, which is much shorter.
+        # The older autonomy-only name is still accepted.
+        self.evidence_max_age_minutes = max(
+            1,
+            int(
+                os.getenv("INTELLIGENCE_EVIDENCE_MAX_AGE_MINUTES")
+                or os.getenv("INTELLIGENCE_AUTONOMY_MAX_DATA_AGE_MINUTES")
+                or "180"
+            ),
+        )
+        # The Node alert monitor expires an alert after ALERT_EXPIRY_MINUTES
+        # without fresh evidence. Python mirrors that window so a zombie OPEN
+        # record cannot drive a run.
+        self.alert_max_age_minutes = max(5, int(os.getenv("ALERT_EXPIRY_MINUTES", "30")))
+        self.autonomy_sweep_pool = max(
+            1, int(os.getenv("INTELLIGENCE_AUTONOMY_SWEEP_POOL", "25"))
+        )
+        self.autonomy_max_per_cycle = max(
+            0, int(os.getenv("INTELLIGENCE_AUTONOMY_MAX_PER_CYCLE", "2"))
+        )
+        self.autonomy_max_per_hour = max(
+            0, int(os.getenv("INTELLIGENCE_AUTONOMY_MAX_PER_HOUR", "10"))
+        )
+        self.autonomy_scan_limit = max(
+            100, int(os.getenv("INTELLIGENCE_AUTONOMY_SCAN_LIMIT", "3000"))
+        )
+
     @property
     def mongo_mode(self) -> str:
         if self.mongo_is_local:

@@ -397,10 +397,78 @@ def retrieve(h3_index: str, query: str | None = None, k: int = 6) -> dict[str, A
     }
 
 
-def build_brief(cell: dict[str, Any], retrieval: dict[str, Any], fallback: str) -> dict[str, Any]:
+_SEVERITY_RANK = {"low": 0, "moderate": 1, "medium": 1, "high": 2, "critical": 3}
+_PRIORITY_RE = re.compile(
+    r"priority[^A-Za-z0-9]{0,12}(critical|high|moderate|medium|low)", re.IGNORECASE
+)
+_STATED_RISK_RE = re.compile(r"risk[^0-9]{0,18}([0-9]+(?:\.[0-9]+)?)\s*/\s*10", re.IGNORECASE)
+
+
+def _brief_conflict(
+    text: str, severity: str | None, effective_risk: float | None
+) -> str | None:
+    """Reject a brief that contradicts the computed decision state.
+
+    A model shown only the averaged cell risk can label a 9/10 alert as
+    "priority: LOW". The agent workflow must not publish a brief that argues
+    with its own assessment.
+    """
+    body = text or ""
+    priority = _PRIORITY_RE.search(body)
+    if priority and severity:
+        stated = _SEVERITY_RANK.get(priority.group(1).lower())
+        actual = _SEVERITY_RANK.get(str(severity).lower())
+        if stated is not None and actual is not None and stated != actual:
+            return "priority-mismatch"
+    if effective_risk is not None:
+        stated_risk = _STATED_RISK_RE.search(body)
+        if stated_risk:
+            try:
+                value: float | None = float(stated_risk.group(1))
+            except ValueError:
+                value = None
+            if value is not None and abs(value - float(effective_risk)) > 1.5:
+                return "risk-mismatch"
+    return None
+
+
+def _accept_brief(
+    text: str,
+    provider: str,
+    fallback: str,
+    severity: str | None,
+    effective_risk: float | None,
+) -> dict[str, Any]:
+    conflict = _brief_conflict(text, severity, effective_risk)
+    if conflict:
+        logger.warning("Discarded %s brief (%s); using the grounded template.", provider, conflict)
+        return {
+            "text": fallback,
+            "provider": "deterministic-template",
+            "grounded": True,
+            "guard": conflict,
+        }
+    return {"text": text, "provider": provider, "grounded": True}
+
+
+def build_brief(
+    cell: dict[str, Any],
+    retrieval: dict[str, Any],
+    fallback: str,
+    *,
+    severity: str | None = None,
+    urgency: str | None = None,
+    effective_risk: float | None = None,
+    resources: list[str] | None = None,
+    alerts: list[dict[str, Any]] | None = None,
+    stale_alerts: bool = False,
+    recorded_alert_risk: float | None = None,
+) -> dict[str, Any]:
     """Optionally let Cloudflare or OpenAI rewrite the evidence.
 
-    The deterministic fallback is the default and always available.
+    The deterministic fallback is the default and always available. The
+    computed decision state is sent as authoritative facts, and a brief that
+    contradicts it is replaced by the grounded template.
     """
     provider = settings.brief_provider_name
     if provider == "deterministic-template":
@@ -408,12 +476,29 @@ def build_brief(cell: dict[str, Any], retrieval: dict[str, Any], fallback: str) 
     context = "\n".join(
         f"- [{item['sourceType']}] {item['title']}: {item['snippet']}" for item in retrieval.get("results", [])[:5]
     )
+    alert_titles = ", ".join(
+        str(alert.get("title") or "alert") for alert in (alerts or [])[:3]
+    ) or "none"
+    live_alert = max(
+        (float(alert.get("severity") or 0) for alert in (alerts or [])), default=0.0
+    )
+    effective_text = f"{float(effective_risk):.1f}" if effective_risk is not None else "unknown"
     prompt = (
         "You are a municipal incident decision-support assistant. Use only the evidence below. "
         "Do not invent sensor readings. Separate measured facts from model outputs. "
-        "Write a concise action brief with priority, resources and one caution.\n\n"
-        f"Cell: {cell.get('h3Index')}\nRisk: {cell.get('compositeRisk')}/10\n"
-        f"Scores: {cell.get('scores')}\n"
+        "Write a concise action brief with priority, resources and one caution.\n"
+        "The computed decision state is authoritative: state the same priority as its severity, "
+        "and when you quote a risk score quote the effective risk.\n\n"
+        f"Computed decision state:\n"
+        f"- Severity: {severity or 'unknown'}\n"
+        f"- Urgency: {urgency or 'unknown'}\n"
+        f"- Effective risk: {effective_text}/10 (strongest of cell composite {cell.get('compositeRisk')}, "
+        f"live alert {live_alert:.1f}, forecast {cell.get('forecastRisk')})\n"
+        f"- Active alerts: {alert_titles}\n"
+        f"- Recorded cell alert: {float(recorded_alert_risk or 0):.1f}/10 "
+        f"({'closed; it is not a live hazard' if stale_alerts else 'matches the live alert state'})\n"
+        f"- Recommended resources: {', '.join(resources or []) or 'inspection crew'}\n\n"
+        f"Cell: {cell.get('h3Index')}\nScores: {cell.get('scores')}\n"
         f"Evidence:\n{context}\n\nFallback brief:\n{fallback}"
     )
     if provider == "cloudflare-workers-ai":
@@ -422,7 +507,13 @@ def build_brief(cell: dict[str, Any], retrieval: dict[str, Any], fallback: str) 
                 settings.cloudflare_chat_model,
                 {
                     "messages": [
-                        {"role": "system", "content": "Be terse, operational and evidence-bound."},
+                        {
+                            "role": "system",
+                            "content": (
+                                "Be terse, operational and evidence-bound. Never state a lower "
+                                "priority than the computed severity."
+                            ),
+                        },
                         {"role": "user", "content": prompt},
                     ],
                     "temperature": 0.1,
@@ -433,7 +524,9 @@ def build_brief(cell: dict[str, Any], retrieval: dict[str, Any], fallback: str) 
             text = result.get("response") if isinstance(result, dict) else result
             if not text:
                 raise ValueError("Workers AI returned an empty brief.")
-            return {"text": str(text).strip(), "provider": "cloudflare-workers-ai", "grounded": True}
+            return _accept_brief(
+                str(text).strip(), "cloudflare-workers-ai", fallback, severity, effective_risk
+            )
         except Exception as error:
             return {
                 "text": fallback,
@@ -450,7 +543,13 @@ def build_brief(cell: dict[str, Any], retrieval: dict[str, Any], fallback: str) 
                     "model": settings.openai_model,
                     "temperature": 0.1,
                     "messages": [
-                        {"role": "system", "content": "Be terse, operational and evidence-bound."},
+                        {
+                            "role": "system",
+                            "content": (
+                                "Be terse, operational and evidence-bound. Never state a lower "
+                                "priority than the computed severity."
+                            ),
+                        },
                         {"role": "user", "content": prompt},
                     ],
                 },
@@ -458,7 +557,7 @@ def build_brief(cell: dict[str, Any], retrieval: dict[str, Any], fallback: str) 
             )
             response.raise_for_status()
             text = response.json()["choices"][0]["message"]["content"].strip()
-            return {"text": text, "provider": "openai", "grounded": True}
+            return _accept_brief(text, "openai", fallback, severity, effective_risk)
         except Exception as error:
             return {
                 "text": fallback,

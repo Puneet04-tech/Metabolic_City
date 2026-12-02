@@ -157,10 +157,19 @@ def _trend(points: list[dict[str, Any]]) -> dict[str, Any]:
     values = [point["compositeRisk"] for point in points]
     if len(values) < 2:
         return {"direction": "unknown", "slopePerHour": 0.0, "volatility": 0.0, "change": 0.0}
-    first = values[max(0, len(values) - 12)]
+    window_start = max(0, len(values) - 12)
+    first = values[window_start]
     last = values[-1]
-    hours = max(0.25, (len(values) - 1) * 10 / 60)
-    slope = (last - first) / min(hours, 12)
+    # Use the recorded timestamps. Cells are recalculated when telemetry
+    # arrives, not on a fixed clock, so assuming a ten-minute spacing invents
+    # a slope the history does not contain.
+    started = _dt(points[window_start].get("timestamp"))
+    ended = _dt(points[-1].get("timestamp"))
+    if started and ended and ended > started:
+        hours = (ended - started).total_seconds() / 3600
+    else:
+        hours = (len(values) - window_start - 1) * 10 / 60
+    slope = (last - first) / max(0.25, min(hours, 12))
     direction = "rising" if slope > 0.12 else "falling" if slope < -0.12 else "stable"
     return {
         "direction": direction,

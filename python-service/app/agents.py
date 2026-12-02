@@ -12,6 +12,7 @@ from .db import db, json_safe
 from .h3_service import cell_document, graph_analysis, now_iso, risk_level
 from .memory_service import build_memory
 from .rag_service import build_brief, retrieve
+from .signals import signal as live_signal
 
 
 def _number(value: Any, default: float = 0.0) -> float:
@@ -41,6 +42,7 @@ class IncidentState(TypedDict, total=False):
     cell: dict[str, Any]
     incident: dict[str, Any] | None
     memory: dict[str, Any]
+    signal: dict[str, Any]
     category: str
     severity: str
     urgency: str
@@ -73,13 +75,17 @@ def _trace(state: IncidentState, node: str, summary: str, started: float, detail
     return [*(state.get("trace") or []), entry]
 
 
-def _incident_category(cell: dict[str, Any], incident: dict[str, Any] | None) -> str:
+def _incident_category(
+    cell: dict[str, Any],
+    incident: dict[str, Any] | None,
+    live_alerts: list[dict[str, Any]],
+) -> str:
     text = " ".join(
         str(part or "")
         for part in (
             (cell.get("context") or {}).get("streets"),
             (cell.get("context") or {}).get("waterway"),
-            [alert.get("title") for alert in cell.get("alerts") or []],
+            [alert.get("title") for alert in live_alerts],
             (incident or {}).get("action", {}).get("actionNarrative") if incident else "",
         )
     ).lower()
@@ -96,7 +102,9 @@ def detect_incident(state: IncidentState) -> IncidentState:
     started = time.perf_counter()
     cell = state.get("cell") or {}
     incident = state.get("incident")
-    category = _incident_category(cell, incident)
+    category = _incident_category(
+        cell, incident, (state.get("signal") or {}).get("alerts") or []
+    )
     return {
         **state,
         "category": category,
@@ -114,20 +122,33 @@ def risk_assessment(state: IncidentState) -> IncidentState:
     started = time.perf_counter()
     cell = state.get("cell") or {}
     scores = cell.get("scores") or {}
+    signal_state = state.get("signal") or live_signal(cell)
     current = _number(cell.get("compositeRisk"))
-    alert = _number(cell.get("alertScore"))
-    forecast_peak = _number((cell.get("forecast") or {}).get("peakMinutes") and cell.get("forecastRisk"))
+    # Live alert severity, not cell.alertScore: the stored score outlives the
+    # alert that produced it, so it can only describe a hazard that is over.
+    alert = _number(signal_state.get("alertSeverity"))
+    forecast_document = cell.get("forecast") or {}
+    forecast_peak = _number(cell.get("forecastRisk"))
+    if not forecast_peak:
+        # Older cells may only carry the point series; a peak at minute zero
+        # must still count, which a truthiness check on peakMinutes lost.
+        forecast_peak = max(
+            (_number(point.get("risk")) for point in forecast_document.get("points") or []),
+            default=0.0,
+        )
     effective = max(current, alert, forecast_peak)
     severity = risk_level(effective)
-    if str(cell.get("alertLevel") or "").upper() == "CRITICAL":
-        severity = "CRITICAL"
-    forecast_points = (cell.get("forecast") or {}).get("points") or []
+    forecast_points = forecast_document.get("points") or []
     rising = bool(forecast_points) and _number(forecast_points[-1].get("risk")) > current + 0.5
     urgency = "immediate" if severity == "CRITICAL" else "urgent" if severity == "HIGH" or rising else "scheduled" if severity == "MODERATE" else "monitor"
     graph = graph_analysis(cell.get("h3Index", ""), rings=2)
     assessment = {
         "currentRisk": round(current, 2),
         "alertRisk": round(alert, 2),
+        "recordedAlertRisk": round(_number(cell.get("alertScore")), 2),
+        "staleAlerts": bool(signal_state.get("staleAlerts")),
+        "activeAlerts": signal_state.get("alerts") or [],
+        "basis": signal_state.get("basis"),
         "forecastRisk": round(forecast_peak, 2),
         "effectiveRisk": round(effective, 2),
         "scores": {
@@ -139,7 +160,7 @@ def risk_assessment(state: IncidentState) -> IncidentState:
         "cascadeDelta": graph.get("cascadeDelta", 0),
         "cascadeDirection": graph.get("cascadeDirection", "stable"),
         "criticalHub": graph.get("criticalHub"),
-        "method": "deterministic risk assessment over the live cell score, alert score and forecast",
+        "method": "deterministic risk assessment over the cell average, live alerts and forecast",
     }
     return {
         **state,
@@ -161,7 +182,7 @@ def context_retrieval(state: IncidentState) -> IncidentState:
     started = time.perf_counter()
     cell = state.get("cell") or {}
     context = cell.get("context") or {}
-    alerts = cell.get("alerts") or []
+    alerts = (state.get("signal") or {}).get("alerts") or []
     query = " ".join(
         str(part or "")
         for part in (
@@ -207,16 +228,25 @@ def _city_variants(city: str | None) -> list[str]:
     return [city]
 
 
-def _playbook_resources(cell: dict[str, Any], category: str) -> list[str]:
+def _playbook_resources(
+    cell: dict[str, Any], category: str, alert_severity: float = 0.0
+) -> list[str]:
     resources: list[str] = []
-    risk = _number(cell.get("compositeRisk"))
-    alert = _number(cell.get("alertScore"))
+    composite = _number(cell.get("compositeRisk"))
+    alert = _number(alert_severity)
+    forecast = _number(cell.get("forecastRisk"))
+    # Severity follows the strongest live signal, so a 9/10 road-closure alert
+    # in an otherwise quiet cell still earns a real response instead of the
+    # inspection crew meant for a quiet cell.
+    effective = max(composite, alert, forecast)
     scores = cell.get("scores") or {}
-    if risk < 3 and alert < 3:
+    if effective < 3:
         # A low cell with no separate alert does not justify a field
         # deployment. Inspection is the proportionate response.
         return ["Municipal Quick Response Inspection Crew"]
-    if risk >= 8.5:
+    # The compound-hazard branch stays keyed to the averaged cell risk: one
+    # severe road alert must not summon a flood rescue unit.
+    if composite >= 8.5 or (composite >= 6 and alert >= 8.5):
         resources.extend(["SDRF Emergency Rescue Unit", "High-Capacity Dewatering Pump (100 HP)", "Traffic Diversion & Police Control Unit"])
     if category == "flood" or _number(scores.get("climate")) >= 7:
         resources.extend(["Municipal Dewatering Pump Truck", "Nagar Nigam Stormwater Drainage Squad"])
@@ -235,7 +265,11 @@ def resource_allocation(state: IncidentState) -> IncidentState:
     cell = state.get("cell") or {}
     city = cell.get("cityCode")
     city_variants = _city_variants(city)
-    resources = _playbook_resources(cell, state.get("category", "municipal-hazard"))
+    resources = _playbook_resources(
+        cell,
+        state.get("category", "municipal-hazard"),
+        _number((state.get("signal") or {}).get("alertSeverity")),
+    )
     crews = list(
         db()
         .users.find(
@@ -279,25 +313,47 @@ def resource_allocation(state: IncidentState) -> IncidentState:
 def communication(state: IncidentState) -> IncidentState:
     started = time.perf_counter()
     cell = state.get("cell") or {}
-    resources = _playbook_resources(cell, state.get("category", "municipal-hazard"))
+    alert_severity = _number((state.get("signal") or {}).get("alertSeverity"))
+    resources = _playbook_resources(
+        cell, state.get("category", "municipal-hazard"), alert_severity
+    )
     sops = state.get("relevantSops") or []
     effective = (state.get("riskAssessment") or {}).get("effectiveRisk", _number(cell.get("compositeRisk")))
     action_word = "Monitor; inspect" if state.get("severity") == "LOW" else "Deploy"
+    recorded_alert = _number((state.get("riskAssessment") or {}).get("recordedAlertRisk"))
+    stale_note = (
+        f" The cell records a {recorded_alert:.1f}/10 alert that is no longer active; "
+        "re-observe the cell before committing resources."
+        if (state.get("signal") or {}).get("staleAlerts")
+        else ""
+    )
     dispatch = (
         f"[METABOLIC CITY {state.get('severity')}] H3 {cell.get('h3Index')} | "
         f"Effective risk {_number(effective):.1f}/10 (cell {_number(cell.get('compositeRisk')):.1f}, "
-        f"alert {_number(cell.get('alertScore')):.1f}) | {state.get('category')} | "
+        f"active alert {alert_severity:.1f}) | {state.get('category')} | "
         f"{action_word}: {', '.join(resources[:3])}. Operator confirmation required."
     )
     fallback = (
         f"{state.get('severity')} priority in {cell.get('h3Index')}. "
         f"The effective risk is {_number(effective):.1f}/10: cell composite "
-        f"{_number(cell.get('compositeRisk')):.1f}, strongest alert {_number(cell.get('alertScore')):.1f}. "
+        f"{_number(cell.get('compositeRisk')):.1f}, strongest active alert {alert_severity:.1f}. "
         f"Recommended resources: {', '.join(resources)}. "
-        f"Reference: {sops[0]['title'] if sops else 'municipal playbook'}. "
+        f"Reference: {sops[0]['title'] if sops else 'municipal playbook'}."
+        f"{stale_note} "
         "Verify the site before committing the dispatch; this brief is decision support, not a field measurement."
     )
-    brief = build_brief(cell, state.get("retrieval") or {}, fallback)
+    brief = build_brief(
+        cell,
+        state.get("retrieval") or {},
+        fallback,
+        severity=state.get("severity"),
+        urgency=state.get("urgency"),
+        effective_risk=_number(effective),
+        resources=resources,
+        alerts=(state.get("signal") or {}).get("alerts") or [],
+        stale_alerts=bool((state.get("signal") or {}).get("staleAlerts")),
+        recorded_alert_risk=recorded_alert,
+    )
     return {
         **state,
         "dispatchMessage": dispatch,
@@ -457,7 +513,13 @@ workflow.add_edge("learning_agent", END)
 incident_graph = workflow.compile()
 
 
-def run_workflow(h3_index: str, incident_id: str | None = None) -> dict[str, Any]:
+def run_workflow(
+    h3_index: str,
+    incident_id: str | None = None,
+    *,
+    trigger: str = "operator",
+    reason: str | None = None,
+) -> dict[str, Any]:
     cell = cell_document(h3_index)
     if not cell:
         raise ValueError("cell-not-found")
@@ -473,6 +535,7 @@ def run_workflow(h3_index: str, incident_id: str | None = None) -> dict[str, Any
         incident = db().incidents.find_one({"h3Index": h3_index}, sort=[("detectedAt", -1)])
     incident = json_safe(incident) if incident else None
     memory = build_memory(h3_index)
+    signal_state = live_signal(cell)
     run_id = str(uuid.uuid4())
     initial: IncidentState = {
         "runId": run_id,
@@ -481,6 +544,7 @@ def run_workflow(h3_index: str, incident_id: str | None = None) -> dict[str, Any
         "cell": json_safe(cell),
         "incident": incident,
         "memory": memory,
+        "signal": signal_state,
         "trace": [],
     }
     result = incident_graph.invoke(initial)
@@ -492,6 +556,7 @@ def run_workflow(h3_index: str, incident_id: str | None = None) -> dict[str, Any
         "severity": result.get("severity"),
         "urgency": result.get("urgency"),
         "riskAssessment": result.get("riskAssessment"),
+        "signal": result.get("signal"),
         "assignedCrews": result.get("assignedCrews"),
         "estimatedResolutionMinutes": result.get("estimatedResolutionMinutes"),
         "dispatchMessage": result.get("dispatchMessage"),
@@ -506,6 +571,8 @@ def run_workflow(h3_index: str, incident_id: str | None = None) -> dict[str, Any
         },
         "trace": result.get("trace"),
         "completedAt": now_iso(),
+        "trigger": trigger,
+        "reason": reason,
         "dryRun": True,
     }
     db().agent_runs.insert_one({**json_safe(run), "createdAt": datetime.now(timezone.utc)})
