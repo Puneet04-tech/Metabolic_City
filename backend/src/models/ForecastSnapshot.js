@@ -18,7 +18,10 @@ const forecastPointSchema = new mongoose.Schema(
     floodRisk: Number,
     floodProbability: Number,
     floodDepthM: Number,
+    alertRisk: Number,
     actualRisk: Number,
+    actualCompositeRisk: Number,
+    actualAlertRisk: Number,
     error: Number,
     verifiedAt: Date,
     verification: {
@@ -37,6 +40,7 @@ const forecastSnapshotSchema = new mongoose.Schema(
     bucket: { type: Date, required: true, index: true },
     generatedAt: { type: Date, required: true },
     source: { type: String, default: 'trend+weather' },
+    alertSeverity: { type: Number, default: 0 },
     modelVersion: { type: String, default: 'trend-weather-v1' },
     points: [forecastPointSchema],
   },

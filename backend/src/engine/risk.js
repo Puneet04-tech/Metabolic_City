@@ -124,6 +124,31 @@ function projectMobility(current, trend, hours, hasAlerts) {
   return clamp(current + (dampedTrend - current / 6) * hours, 0, 10);
 }
 
+export const ALERT_FORECAST_POLICY = 'hold-60m-then-decay-to-50pct-at-180m';
+
+/**
+ * Projects an active alert's severity forward.
+ *
+ * An alert is evidence of a hazard that is still happening, not a trend. It is
+ * held at its measured severity for the first hour and decays to half by the
+ * three-hour horizon: it is never assumed to clear immediately, and it is
+ * never inflated above what was measured.
+ */
+function projectAlertSeverity(severity, minutes) {
+  const measured = clamp(severity);
+  if (minutes <= 60) return measured;
+  const decay = 1 - 0.5 * Math.min(1, (minutes - 60) / 120);
+  return Number((measured * decay).toFixed(2));
+}
+
+/** The highest projected alert severity at one horizon. */
+export function projectAlertRisk(alerts, minutes) {
+  if (!Array.isArray(alerts) || !alerts.length) return 0;
+  return Number(
+    Math.max(...alerts.map((alert) => projectAlertSeverity(alert.severity, minutes))).toFixed(2)
+  );
+}
+
 /** The forecast row closest to a horizon, within the hourly tolerance. */
 function nearestForecastRow(rows, at) {
   let best = null;
@@ -155,6 +180,7 @@ async function buildForecast({
   history,
   weights,
   hasAlerts,
+  alerts = [],
   context,
   currentRainMmHr,
   now,
@@ -204,9 +230,14 @@ async function buildForecast({
       (weights.Wm * mobility + weights.Wc * climate + weights.Wv * vulnerability).toFixed(2)
     );
     const floodPoint = floodByMinutes.get(minutes);
-    // A flood screening result is a hazard in its own right: it must not be
-    // averaged away by low traffic delay and low averaged climate score.
-    const risk = Number(Math.max(weightedRisk, floodPoint?.floodRisk || 0).toFixed(2));
+    // A live alert is a hazard in progress, so it sets the forecast on its own
+    // instead of being averaged away by calm traffic and climate.
+    const alertRisk = projectAlertRisk(alerts, minutes);
+    // A flood screening result or a live alert is a hazard in its own right:
+    // neither may be averaged away by low traffic delay and a calm climate score.
+    const risk = Number(
+      Math.max(weightedRisk, floodPoint?.floodRisk || 0, alertRisk).toFixed(2)
+    );
     return {
       minutes,
       at: new Date(at),
@@ -218,6 +249,7 @@ async function buildForecast({
       floodProbability: floodPoint?.probability ?? 0,
       floodDepthM: floodPoint?.depthM ?? 0,
       floodConfidence: floodPoint?.confidence ?? 0,
+      alertRisk,
     };
   });
 
@@ -236,6 +268,13 @@ async function buildForecast({
       model: flood ? FLOOD_MODEL_VERSION : null,
       peakMinutes: peak.minutes,
       floodPeak: flood?.peak || null,
+      // What the alert channel contributed, so a high forecast can be traced to
+      // an open alert rather than an unexplained spike.
+      alerts: {
+        count: alerts.length,
+        maxSeverity: alerts.length ? Number(alerts[0].severity) : 0,
+        policy: ALERT_FORECAST_POLICY,
+      },
       points,
     },
   };
@@ -905,6 +944,7 @@ export async function recalculateCell(h3Index) {
     history: previousCell?.history,
     weights: activeWeights,
     hasAlerts: scored.alerts.length > 0,
+    alerts: scored.alerts,
     context: scored.context,
     currentRainMmHr: Number(latestWeather?.rainMmHr) || 0,
     now: Date.now(),

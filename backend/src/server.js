@@ -19,7 +19,7 @@ import adminRoutes from './routes/admin.js';
 import { startEscalationMonitor, stopEscalationMonitor } from './services/escalation.js';
 import analyticsRoutes from './routes/analytics.js';
 import { connectDB } from './config/db.js';
-import { startScheduledPipeline, stopScheduledPipeline } from './services/dataPipeline.js';
+import { startScheduledPipeline, stopScheduledPipeline, getPipelineStatus } from './services/dataPipeline.js';
 import { auditLogMiddleware } from './middleware/auditLog.js';
 import { idempotencyMiddleware } from './middleware/idempotency.js';
 import { getCircuitStatus } from './middleware/circuitBreaker.js';
@@ -138,6 +138,7 @@ const healthHandler = (req, res) => {
       h3: 'ready',
       intelligence: process.env.INTELLIGENCE_SERVICE_URL || 'http://127.0.0.1:8001',
       circuitBreakers: circuitStatus,
+      pipeline: getPipelineStatus(),
     },
     performance: {
       latency: latencyStats,

@@ -21,6 +21,42 @@ const SIMULATION_ENABLED = process.env.TRANSIT_SIMULATION_ENABLED === 'true';
 const NETWORK_REFRESH_DAYS = Number(process.env.OSM_NETWORK_REFRESH_DAYS ?? 30);
 let pipelineRunning = false;
 let scheduledPipelineHandle = null;
+const pipelineState = {
+  lastStartedAt: null,
+  lastCompletedAt: null,
+  lastResult: null,
+  lastError: null,
+  cycles: 0,
+};
+
+/**
+ * The scheduler's own health, so a silent pipeline is visible.
+ *
+ * A suspended instance stops running its timer. Reporting staleness here is
+ * what turns that from an invisible outage into an alertable state.
+ */
+export function getPipelineStatus() {
+  const enabled = process.env.PIPELINE_ENABLED === 'true';
+  const staleAfterMinutes = PIPELINE_CYCLE_MINUTES * 3;
+  const lastCompleted = pipelineState.lastCompletedAt
+    ? new Date(pipelineState.lastCompletedAt).getTime()
+    : null;
+  const ageMinutes = lastCompleted ? (Date.now() - lastCompleted) / 60000 : null;
+  return {
+    enabled,
+    running: pipelineRunning,
+    scheduled: Boolean(scheduledPipelineHandle),
+    intervalMinutes: PIPELINE_CYCLE_MINUTES,
+    cycles: pipelineState.cycles,
+    lastStartedAt: pipelineState.lastStartedAt,
+    lastCompletedAt: pipelineState.lastCompletedAt,
+    lastResult: pipelineState.lastResult,
+    lastError: pipelineState.lastError,
+    staleAfterMinutes,
+    minutesSinceLastCycle: ageMinutes == null ? null : Number(ageMinutes.toFixed(1)),
+    stale: !lastCompleted || ageMinutes > staleAfterMinutes,
+  };
+}
 
 /** When each city was last asked about its traffic, and which roads come next. */
 const lastTrafficPollAt = new Map();
@@ -146,6 +182,9 @@ export async function runDataPipeline() {
   }
 
   pipelineRunning = true;
+  pipelineState.lastStartedAt = new Date().toISOString();
+  pipelineState.lastError = null;
+  pipelineState.cycles += 1;
   console.log(`\n[${new Date().toISOString()}] Starting data pipeline...`);
 
   try {
@@ -480,6 +519,13 @@ export async function runDataPipeline() {
         `weather ${weatherUsage.used}/${weatherUsage.limit}`
     );
     console.log(`Summary: ${successfulCityCodes.length}/${cities.length} cities, ${allTelemetryEvents.length} events, ${recalculatedCells.length} cells`);
+    pipelineState.lastResult = {
+      success,
+      cities: successfulCityCodes.length,
+      totalCities: cities.length,
+      events: allTelemetryEvents.length,
+      cells: recalculatedCells.length,
+    };
 
     return {
       success,
@@ -492,12 +538,14 @@ export async function runDataPipeline() {
 
   } catch (error) {
     console.error(`[${new Date().toISOString()}] Pipeline failed:`, error.message);
+    pipelineState.lastError = error.message;
     return {
       success: false,
       error: error.message,
     };
   } finally {
     pipelineRunning = false;
+    pipelineState.lastCompletedAt = new Date().toISOString();
   }
 }
 

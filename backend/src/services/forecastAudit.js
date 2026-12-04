@@ -31,6 +31,7 @@ export async function recordForecastSnapshot(cell) {
     bucket,
     generatedAt,
     source: cell.forecast.source || 'trend+weather',
+    alertSeverity: Math.max(0, ...(Array.isArray(cell.alerts) ? cell.alerts : []).map((alert) => Number(alert.severity) || 0)),
     modelVersion: cell.forecast.model || process.env.FORECAST_MODEL_VERSION || 'trend-weather-v1',
     points: points.map((point) => ({
       minutes: Number(point.minutes),
@@ -42,6 +43,7 @@ export async function recordForecastSnapshot(cell) {
       floodRisk: Number(point.floodRisk) || 0,
       floodProbability: Number(point.floodProbability) || 0,
       floodDepthM: Number(point.floodDepthM) || 0,
+      alertRisk: Number(point.alertRisk) || 0,
       actualRisk: null,
       error: null,
       verifiedAt: null,
@@ -91,7 +93,14 @@ export async function verifyDueForecasts({ now = new Date(), limit = 250 } = {})
         : Infinity;
 
       if (cell && targetAge <= MAX_TARGET_AGE_MS) {
-        point.actualRisk = Number(cell.compositeRisk);
+        // The published forecast includes live alerts, so it is scored against
+        // the same effective risk an operator would have seen at that time.
+        // Both values come from the cell snapshot closest to the target.
+        const actualCompositeRisk = Number(cell.compositeRisk) || 0;
+        const actualAlertRisk = Number(cell.alertScore) || 0;
+        point.actualCompositeRisk = actualCompositeRisk;
+        point.actualAlertRisk = actualAlertRisk;
+        point.actualRisk = Number(Math.max(actualCompositeRisk, actualAlertRisk).toFixed(2));
         point.error = round(point.risk - point.actualRisk);
         point.verifiedAt = now;
         point.verification = 'VERIFIED';
@@ -211,6 +220,67 @@ export function summarizeForecastPoints(points) {
   };
 }
 
+/**
+ * Scores forecast events, not just averages.
+ *
+ * A point-level MAE cannot tell a model that predicts calm from one that can
+ * predict a hazard, because calm dominates the sample. A snapshot is treated
+ * as an event forecast when any of its points reaches the threshold; it is a
+ * hit when the cell also reached that level at a verified target time.
+ */
+export function summarizeEventSkill(snapshots, threshold = 5) {
+  let evaluatedSnapshots = 0;
+  let actualEvents = 0;
+  let predictedEvents = 0;
+  let hits = 0;
+  let misses = 0;
+  let falseAlarms = 0;
+  const leadMinutes = [];
+
+  for (const snapshot of snapshots || []) {
+    const points = Array.isArray(snapshot.points) ? snapshot.points : [];
+    const verified = points.filter(
+      (point) => point.verification === 'VERIFIED' && Number.isFinite(Number(point.actualRisk))
+    );
+    if (!verified.length) continue;
+    evaluatedSnapshots += 1;
+
+    const predicted = points.filter((point) => Number(point.risk) >= threshold);
+    const actual = verified.filter((point) => Number(point.actualRisk) >= threshold);
+    if (predicted.length) predictedEvents += 1;
+    if (actual.length) actualEvents += 1;
+
+    if (predicted.length && actual.length) {
+      hits += 1;
+      leadMinutes.push(Math.min(...predicted.map((point) => Number(point.minutes) || 0)));
+    } else if (predicted.length) {
+      falseAlarms += 1;
+    } else if (actual.length) {
+      misses += 1;
+    }
+  }
+
+  leadMinutes.sort((left, right) => left - right);
+
+  return {
+    threshold,
+    evaluatedSnapshots,
+    actualEvents,
+    predictedEvents,
+    hits,
+    misses,
+    falseAlarms,
+    hitRate: actualEvents ? round(hits / actualEvents, 3) : null,
+    falseAlarmRate: predictedEvents ? round(falseAlarms / predictedEvents, 3) : null,
+    precision: predictedEvents ? round(hits / predictedEvents, 3) : null,
+    medianLeadMinutes: leadMinutes.length
+      ? round(leadMinutes[Math.floor(leadMinutes.length / 2)], 1)
+      : null,
+    definition:
+      'A snapshot is an event forecast when any horizon reaches the threshold; it is a hit when a verified target also reached it. Lead time is the earliest predicted horizon of a hit.',
+  };
+}
+
 export async function getForecastAccuracy({ hours = 24, cityCode = null } = {}) {
   const since = new Date(Date.now() - Math.max(1, Number(hours)) * 60 * 60 * 1000);
   const query = {
@@ -243,11 +313,23 @@ export async function getForecastAccuracy({ hours = 24, cityCode = null } = {}) 
     scoredPoints: summary.samples,
     coverage: scheduled ? round(summary.samples / scheduled, 3) : 0,
     ...summary,
+    eventSkill: summarizeEventSkill(snapshots),
+    alertForecast: {
+      snapshotsWithAlerts: snapshots.filter((snapshot) => Number(snapshot.alertSeverity) > 0).length,
+      snapshotsWhereAlertSetTheForecast: snapshots.filter((snapshot) =>
+        (snapshot.points || []).some(
+          (point) => Number(point.alertRisk) > 0 && Number(point.alertRisk) >= Number(point.risk)
+        )
+      ).length,
+    },
     historicalBaseline,
     note:
       'Live points compare the published forecast with the next cell snapshot near the target time. ' +
       'The historical baseline is persistence on stored cell history, not the live model. ' +
-      'Neither measures whether a disaster occurred.',
+      'Live points are scored against effective risk (composite or live alert, whichever is higher). ' +
+      'Event skill counts snapshots that predicted the threshold and whether a verified target reached it. ' +
+      'The historical baseline is persistence on stored cell history, not the live model. ' +
+      'None of these measure whether a disaster occurred.',
   };
 }
 
