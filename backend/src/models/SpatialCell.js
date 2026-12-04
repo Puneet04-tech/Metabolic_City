@@ -61,6 +61,13 @@ const spatialCellSchema = new mongoose.Schema(
         risk: Number,
         confidence: Number,
       },
+      // What the live-alert channel contributed to the peak, so a high
+      // forecast can be traced to an open alert.
+      alerts: {
+        count: { type: Number, default: 0 },
+        maxSeverity: { type: Number, default: 0 },
+        policy: String,
+      },
       points: [
         {
           minutes: Number,
@@ -73,6 +80,7 @@ const spatialCellSchema = new mongoose.Schema(
           floodProbability: { type: Number, default: 0 },
           floodDepthM: { type: Number, default: 0 },
           floodConfidence: { type: Number, default: 0 },
+          alertRisk: { type: Number, default: 0 },
         },
       ],
     },

@@ -18,13 +18,20 @@ const ELEVATION_URL = 'https://api.open-meteo.com/v1/elevation';
  * The API takes a comma-separated list of coordinates and answers with a
  * list of heights, so a whole city is one request.
  */
-export async function fetchElevations(points) {
-  if (!points.length) return [];
+const ELEVATION_BATCH_SIZE = 90;
+const ELEVATION_MAX_ATTEMPTS = 3;
 
-  const budget = await consumeBudget('open-meteo', 1, 8000);
-  if (!budget.allowed) {
-    throw new Error('Open-Meteo daily allowance exhausted');
-  }
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Fetches the elevation of one batch.
+ *
+ * The API rejects more than 100 locations in one request and answers 429 when
+ * it is asked too often, so a city is fetched in batches with a bounded retry
+ * instead of one oversized request that fails the whole pipeline.
+ */
+async function fetchElevationBatch(points, attempt = 1) {
+  if (!points.length) return [];
 
   const url = new URL(ELEVATION_URL);
   url.searchParams.set('latitude', points.map((point) => point.latitude).join(','));
@@ -37,6 +44,12 @@ export async function fetchElevations(points) {
       signal: controller.signal,
       headers: { 'User-Agent': 'MetabolicCity/1.0 (urban risk operations)' },
     });
+    if (response.status === 429 && attempt < ELEVATION_MAX_ATTEMPTS) {
+      const retryAfter = Number(response.headers.get('retry-after')) || attempt * 2;
+      console.warn(`[terrain] Elevation API rate limited; retrying in ${retryAfter}s`);
+      await wait(retryAfter * 1000);
+      return fetchElevationBatch(points, attempt + 1);
+    }
     if (!response.ok) {
       throw new Error(`Elevation API returned ${response.status}`);
     }
@@ -54,6 +67,29 @@ export async function fetchElevations(points) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function fetchElevations(points) {
+  if (!points.length) return [];
+
+  const batches = [];
+  for (let index = 0; index < points.length; index += ELEVATION_BATCH_SIZE) {
+    batches.push(points.slice(index, index + ELEVATION_BATCH_SIZE));
+  }
+
+  const budget = await consumeBudget('open-meteo', batches.length, 8000);
+  if (!budget.allowed) {
+    throw new Error('Open-Meteo daily allowance exhausted');
+  }
+
+  const results = [];
+  for (let index = 0; index < batches.length; index += 1) {
+    const elevations = await fetchElevationBatch(batches[index]);
+    results.push(...elevations);
+    // Keep the batch loop well inside the provider's per-minute limit.
+    if (index < batches.length - 1) await wait(250);
+  }
+  return results;
 }
 
 /**

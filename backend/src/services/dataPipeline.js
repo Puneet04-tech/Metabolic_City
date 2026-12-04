@@ -159,13 +159,22 @@ async function ensureTerrain(cityName, { force = false } = {}) {
   if (existing.length && !force) return { cells: existing, rebuilt: false };
 
   console.log(`  ${cityName}: building the real terrain...`);
-  const terrain = await buildCityTerrain(cityName);
-  console.log(
-    `  ${cityName}: ${terrain.cells?.length || 0} cells, ${
-      terrain.lowest ?? '?'
-    }-${terrain.highest ?? '?'}m, ${terrain.suspended ?? 0} flood-exposed`
-  );
-  return { cells: terrain.cells || [], rebuilt: true };
+  try {
+    const terrain = await buildCityTerrain(cityName);
+    console.log(
+      `  ${cityName}: ${terrain.cells?.length || 0} cells, ${
+        terrain.lowest ?? '?'
+      }-${terrain.highest ?? '?'}m, ${terrain.suspended ?? 0} flood-exposed`
+    );
+    return { cells: terrain.cells || [], rebuilt: true };
+  } catch (error) {
+    // Terrain is static and cached. A provider failure must not abort a cycle
+    // that could still publish weather, traffic and risk from the stored ground.
+    console.warn(
+      `  ${cityName}: terrain rebuild failed (${error.message}); using ${existing.length} cached cells`
+    );
+    return { cells: existing, rebuilt: false, error: error.message };
+  }
 }
 
 /**
@@ -262,7 +271,13 @@ export async function runDataPipeline() {
 
       // Step 2a: the real street network of the city. This decides which
       // cells exist: a cell exists because there is a real street in it.
-      const network = await ensureNetwork(cityName);
+      // One city's provider outage must not discard every other city's work.
+      let network = { downloaded: false, cells: 0 };
+      try {
+        network = await ensureNetwork(cityName);
+      } catch (error) {
+        console.warn(`  ${cityName}: road network unavailable: ${error.message}`);
+      }
       const { cells: coverageCells, source: coverageSource } =
         await resolveCoverageCells(cityName);
       console.log(`  ${cityName}: ${coverageCells.length} cells (${coverageSource})`);
