@@ -85,8 +85,9 @@ class AgentAutonomy:
     inside the evidence window, and the cell must have been observed inside it.
     A cell whose stored alert has since been resolved or expired is skipped
     rather than opened as a CRITICAL run. A per-cell cooldown and an hourly
-    budget bound the work, and runs stay advisory: no dispatch, message or
-    incident status change.
+    budget bound the work. When INTELLIGENCE_AGENT_ACTIONS is enabled these
+    runs may commit real backend actions (dispatch, SMS, escalation); the
+    per-run record carries an ``actions`` list either way.
     """
 
     def __init__(self) -> None:

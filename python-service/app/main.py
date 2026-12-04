@@ -238,15 +238,15 @@ def cell_agent_runs(h3_index: str, limit: int = Query(5, ge=1, le=20)) -> dict[s
 
 
 @app.post("/v1/cells/{h3_index}/agents")
-def run_cell_agents(h3_index: str, incident_id: str | None = Query(None)) -> dict[str, Any]:
+def run_cell_agents(h3_index: str, incident_id: str | None = Query(None), act: bool = False) -> dict[str, Any]:
     try:
-        return run_workflow(h3_index, incident_id=incident_id)
+        return run_workflow(h3_index, incident_id=incident_id, act=act)
     except ValueError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
 
 
 @app.post("/v1/incidents/{incident_id}/agents")
-def run_incident_agents(incident_id: str) -> dict[str, Any]:
+def run_incident_agents(incident_id: str, act: bool = False) -> dict[str, Any]:
     from bson import ObjectId
 
     try:
@@ -255,7 +255,7 @@ def run_incident_agents(incident_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="Invalid incident id") from error
     if not incident:
         raise HTTPException(status_code=404, detail="Incident not found")
-    return run_workflow(incident.get("h3Index"), incident_id=incident_id)
+    return run_workflow(incident.get("h3Index"), incident_id=incident_id, act=act)
 
 
 @app.get("/v1/critical-hubs")

@@ -32,6 +32,7 @@ import systemRoutes from './routes/system.js';
 import { startAlertMonitor, stopAlertMonitor } from './services/alertService.js';
 import { startForecastVerifier, stopForecastVerifier } from './services/forecastAudit.js';
 import intelligenceRoutes from './routes/intelligence.js';
+import internalRoutes from './routes/internal.js';
 import { allowedOrigins, isAllowedOrigin, sameHost } from './config/origins.js';
 
 dotenv.config();
@@ -162,6 +163,7 @@ app.use('/api/v1/qr', qrRoutes);
 app.use('/api/v1/alerts', alertRoutes);
 app.use('/api/v1/system', systemRoutes);
 app.use('/api/v1/intelligence', intelligenceRoutes);
+app.use('/api/v1/internal', internalRoutes);
 
 // Single-service deploy: serve the built frontend when it exists.
 // In development there is no dist folder, so Vite dev server is used instead.

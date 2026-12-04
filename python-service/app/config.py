@@ -88,6 +88,22 @@ class Settings:
         self.cloudflare_chat_model = os.getenv(
             "CLOUDFLARE_CHAT_MODEL", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
         ).strip()
+
+        # Autonomous actions: the agents can ask the Node backend to create
+        # incidents, dispatch crews, send SMS and escalate. Disabled by
+        # default; enable explicitly with INTELLIGENCE_AGENT_ACTIONS=true and
+        # a shared INTELLIGENCE_ACTION_KEY that must match the backend's.
+        self.backend_api_url = os.getenv(
+            "INTELLIGENCE_BACKEND_URL", "http://127.0.0.1:5000"
+        ).rstrip("/")
+        self.action_key = os.getenv("INTELLIGENCE_ACTION_KEY", "").strip()
+        self.agent_actions_enabled = _env_bool("INTELLIGENCE_AGENT_ACTIONS", False)
+        self.agent_min_severity = (
+            os.getenv("INTELLIGENCE_AGENT_MIN_SEVERITY", "HIGH").strip().upper()
+        )
+        self.agent_action_timeout_seconds = max(
+            1, int(os.getenv("INTELLIGENCE_ACTION_TIMEOUT_MS", "10000")) / 1000
+        )
         self.escalation_minutes = int(os.getenv("ESCALATION_TIMEOUT_MINUTES", "15"))
         self.mongodb_timeout_ms = int(os.getenv("INTELLIGENCE_MONGO_TIMEOUT_MS", "8000"))
 

@@ -7,6 +7,7 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, StateGraph
 
+from .backend_client import dispatch as backend_dispatch, escalate as backend_escalate
 from .config import settings
 from .db import db, json_safe
 from .h3_service import cell_document, graph_analysis, now_iso, risk_level
@@ -60,6 +61,8 @@ class IncidentState(TypedDict, total=False):
     escalation: dict[str, Any]
     learning: dict[str, Any]
     trace: list[dict[str, Any]]
+    canAct: bool
+    actions: list[dict[str, Any]]
 
 
 def _trace(state: IncidentState, node: str, summary: str, started: float, detail: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -73,6 +76,20 @@ def _trace(state: IncidentState, node: str, summary: str, started: float, detail
     if detail:
         entry["detail"] = detail
     return [*(state.get("trace") or []), entry]
+
+
+def _action_severities() -> set[str]:
+    """Severities allowed to take real backend actions."""
+    minimum = settings.agent_min_severity
+    if minimum == "CRITICAL":
+        return {"CRITICAL"}
+    if minimum == "HIGH":
+        return {"HIGH", "CRITICAL"}
+    return {"LOW", "MODERATE", "HIGH", "CRITICAL"}
+
+
+def _can_act(state: IncidentState) -> bool:
+    return bool(state.get("canAct")) and settings.agent_actions_enabled
 
 
 def _incident_category(
@@ -331,7 +348,8 @@ def communication(state: IncidentState) -> IncidentState:
         f"[METABOLIC CITY {state.get('severity')}] H3 {cell.get('h3Index')} | "
         f"Effective risk {_number(effective):.1f}/10 (cell {_number(cell.get('compositeRisk')):.1f}, "
         f"active alert {alert_severity:.1f}) | {state.get('category')} | "
-        f"{action_word}: {', '.join(resources[:3])}. Operator confirmation required."
+        f"{action_word}: {', '.join(resources[:3])}. "
+        + ("Agent authorized to dispatch." if state.get("canAct") else "Operator confirmation required.")
     )
     fallback = (
         f"{state.get('severity')} priority in {cell.get('h3Index')}. "
@@ -360,7 +378,15 @@ def communication(state: IncidentState) -> IncidentState:
         "brief": brief,
         "notifications": [
             {"channel": "operator", "status": "queued-in-advisory", "message": "Incident brief attached to the cell."},
-            {"channel": "field-crew", "status": "not-sent", "message": f"{len(state.get('assignedCrews') or [])} crew options prepared; dispatch remains an operator action."},
+            {
+                "channel": "field-crew",
+                "status": "agent-dispatch" if state.get("canAct") else "not-sent",
+                "message": (
+                    "Dispatch SMS sent by the backend when the execution agent commits the assignment."
+                    if state.get("canAct")
+                    else f"{len(state.get('assignedCrews') or [])} crew options prepared; dispatch remains an operator action."
+                ),
+            },
             {"channel": "emergency-services", "status": "not-sent", "message": "Only a critical operator-approved incident should page emergency services."},
         ],
         "trace": _trace(
@@ -376,6 +402,7 @@ def communication(state: IncidentState) -> IncidentState:
 def execution(state: IncidentState) -> IncidentState:
     started = time.perf_counter()
     incident = state.get("incident") or {}
+    cell = state.get("cell") or {}
     status = str(incident.get("status") or "DRY_RUN").upper()
     stage = {
         "DETECTED": "awaiting-approval",
@@ -399,15 +426,66 @@ def execution(state: IncidentState) -> IncidentState:
         "resolved": status == "RESOLVED",
         "note": "The execution agent reads the persisted incident; it does not move crews or change status.",
     }
+
+    actions = list(state.get("actions") or [])
+    # Autonomous mode: the agent commits the dispatch itself through the
+    # backend's internal action endpoint. Advisory mode only describes it.
+    if (
+        _can_act(state)
+        and state.get("severity") in _action_severities()
+        and status in ("", "DETECTED", "DRY_RUN", "APPROVED")
+    ):
+        crew = (state.get("assignedCrews") or [{}])[0] or {}
+        try:
+            result = backend_dispatch(
+                cell.get("h3Index", ""),
+                crew.get("id"),
+                state.get("dispatchMessage"),
+                state.get("runId", ""),
+            )
+            dispatched_incident = result.get("incident") or {}
+            actions.append({
+                "type": "dispatch",
+                "ok": True,
+                "dispatched": result.get("dispatched"),
+                "reason": result.get("reason"),
+                "incidentId": dispatched_incident.get("_id"),
+                "status": dispatched_incident.get("status"),
+                "crewId": (result.get("crew") or {}).get("id"),
+                "sms": result.get("sms"),
+            })
+            progress.update({
+                "status": dispatched_incident.get("status") or status,
+                "stage": "crew-assigned" if result.get("dispatched") else stage,
+                "executedBy": "agent",
+                "note": "Agent dispatched the incident through the backend action API.",
+            })
+            # Keep the state's incident in sync so the escalation node can
+            # act on the incident the agent just created or updated.
+            if dispatched_incident.get("_id"):
+                state = {
+                    **state,
+                    "incident": {
+                        **incident,
+                        "_id": dispatched_incident.get("_id"),
+                        "status": dispatched_incident.get("status"),
+                        "detectedAt": dispatched_incident.get("detectedAt") or incident.get("detectedAt"),
+                    },
+                }
+        except Exception as error:
+            actions.append({"type": "dispatch", "ok": False, "error": str(error)[:240]})
+            progress["note"] = f"Agent dispatch attempted but failed: {str(error)[:160]}"
+
     return {
         **state,
         "progress": progress,
+        "actions": actions,
         "trace": _trace(
             state,
             "execution",
             f"Incident is {stage}; deviation {'detected' if deviation else 'not detected'}.",
             started,
-            progress,
+            {**progress, "actions": actions},
         ),
     }
 
@@ -422,6 +500,20 @@ def escalation(state: IncidentState) -> IncidentState:
         and state.get("severity") in ("CRITICAL", "HIGH")
         and ((elapsed is not None and elapsed >= threshold) or progress.get("deviationDetected") or progress.get("stage") == "escalated")
     )
+    actions = list(state.get("actions") or [])
+    executed = False
+    if should_escalate and _can_act(state) and (state.get("incident") or {}).get("_id"):
+        try:
+            result = backend_escalate(str(state["incident"]["_id"]), state.get("runId", ""))
+            actions.append({
+                "type": "escalate",
+                "ok": True,
+                "escalated": result.get("escalated"),
+                "reason": result.get("reason"),
+            })
+            executed = bool(result.get("escalated"))
+        except Exception as error:
+            actions.append({"type": "escalate", "ok": False, "error": str(error)[:240]})
     result = {
         "recommended": should_escalate,
         "thresholdMinutes": threshold,
@@ -431,12 +523,17 @@ def escalation(state: IncidentState) -> IncidentState:
             else "No escalation threshold crossed"
         ),
         "action": "notify-administrator-and-request-backup" if should_escalate else "continue-monitoring",
-        "executed": False,
-        "note": "Advisory only. The Node escalation monitor owns the persisted escalation state.",
+        "executed": executed,
+        "note": (
+            "Agent escalated the incident through the backend action API."
+            if executed
+            else "Advisory only. The Node escalation monitor owns the persisted escalation state."
+        ),
     }
     return {
         **state,
         "escalation": result,
+        "actions": actions,
         "trace": _trace(
             state,
             "escalation",
@@ -519,6 +616,7 @@ def run_workflow(
     *,
     trigger: str = "operator",
     reason: str | None = None,
+    act: bool = False,
 ) -> dict[str, Any]:
     cell = cell_document(h3_index)
     if not cell:
@@ -537,6 +635,9 @@ def run_workflow(
     memory = build_memory(h3_index)
     signal_state = live_signal(cell)
     run_id = str(uuid.uuid4())
+    # Autonomous sweeps may commit real actions; operator-triggered runs stay
+    # advisory unless the caller explicitly passes act=true.
+    can_act = settings.agent_actions_enabled and (trigger == "autonomous" or act)
     initial: IncidentState = {
         "runId": run_id,
         "h3Index": h3_index,
@@ -546,6 +647,8 @@ def run_workflow(
         "memory": memory,
         "signal": signal_state,
         "trace": [],
+        "canAct": can_act,
+        "actions": [],
     }
     result = incident_graph.invoke(initial)
     run = {
@@ -573,7 +676,9 @@ def run_workflow(
         "completedAt": now_iso(),
         "trigger": trigger,
         "reason": reason,
-        "dryRun": True,
+        "mode": "autonomous" if can_act else "advisory",
+        "dryRun": not can_act,
+        "actions": result.get("actions") or [],
     }
     db().agent_runs.insert_one({**json_safe(run), "createdAt": datetime.now(timezone.utc)})
     return json_safe(run)

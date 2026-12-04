@@ -139,7 +139,7 @@ router.post(
   forward(async (req) =>
     callService(`/v1/cells/${encodeURIComponent(req.params.h3Index)}/agents`, {
       method: 'POST',
-      query: { incident_id: req.body?.incidentId },
+      query: { incident_id: req.body?.incidentId, act: req.query.act ?? req.body?.act },
     })
   )
 );

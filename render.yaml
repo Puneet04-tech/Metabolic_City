@@ -28,6 +28,16 @@ services:
         sync: false
       - key: CLOUDFLARE_API_TOKEN
         sync: false
+      # Lets autonomous agent runs commit real backend actions (dispatch, SMS,
+      # escalation). INTELLIGENCE_ACTION_KEY must match the backend service's.
+      - key: INTELLIGENCE_AGENT_ACTIONS
+        value: "true"
+      - key: INTELLIGENCE_AGENT_MIN_SEVERITY
+        value: HIGH
+      - key: INTELLIGENCE_BACKEND_URL
+        sync: false
+      - key: INTELLIGENCE_ACTION_KEY
+        sync: false
 
   # ---------- Node backend + built frontend (ONE web service) ----------
   - type: web
@@ -69,6 +79,11 @@ services:
         value: https://metabolic-city-intelligence.onrender.com
       - key: INTELLIGENCE_TIMEOUT_MS
         value: 10000
+      # Shared secret authorizing the Python agents' internal action calls
+      # (POST /api/v1/internal/agent-action). Must equal the intelligence
+      # service's INTELLIGENCE_ACTION_KEY.
+      - key: INTELLIGENCE_ACTION_KEY
+        sync: false
       - key: WEATHER_API_PROVIDER
         value: openmeteo
       - key: OPENMETEO_BASE_URL
