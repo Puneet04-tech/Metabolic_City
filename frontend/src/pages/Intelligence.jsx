@@ -165,7 +165,7 @@ export default function Intelligence() {
       try {
         const [overviewPayload, cellPayload, healthPayload, qualityPayload] = await Promise.all([
           apiRequest('/v1/intelligence/overview'),
-          apiRequest('/v1/spatial-cells?limit=200'),
+          apiRequest('/v1/spatial-cells?limit=1000'),
           apiRequest('/v1/intelligence/health').catch(() => null),
           apiRequest('/v1/intelligence/data-quality').catch(() => null),
         ]);
@@ -254,7 +254,14 @@ export default function Intelligence() {
     try {
       const result = await apiRequest(`/v1/intelligence/cells/${selectedH3}/agents`, { method: 'POST', body: {} });
       setRun(result);
-      setNotice('Advisory agent workflow completed. No crew, SMS or incident status was changed.');
+      const acted = Array.isArray(result.actions) ? result.actions.length : 0;
+      setNotice(
+        result.mode === 'autonomous'
+          ? acted
+            ? `Autonomous agent run completed and committed ${acted} backend action${acted === 1 ? '' : 's'}.`
+            : 'Autonomous agent run completed. No backend action was needed for this cell.'
+          : 'Advisory agent workflow completed. No crew, SMS or incident status was changed.'
+      );
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -355,7 +362,7 @@ export default function Intelligence() {
             value={overview?.historicalIncidents ?? '—'}
             period="Indexed for retrieval"
           />
-          <StatBlock label="Agent runs" value={overview?.agentRuns ?? '—'} period="Advisory workflows recorded" />
+          <StatBlock label="Agent runs" value={overview?.agentRuns ?? '—'} period="Workflows recorded for every cell" />
         </section>
 
         <section className={styles.qualityCard} aria-label="Live data quality">
@@ -431,6 +438,17 @@ export default function Intelligence() {
                 {CITY_NAMES[cell.cityCode] || cell.cityCode || 'City'} · {cellLabel(cell)} · {Number(cell.compositeRisk || 0).toFixed(2)}
               </option>
             ))}
+            {/* A critical hub or a stale cell can be outside the active-cell page,
+                and a <select> without a matching option shows the first cell
+                instead of the one on screen. Mirror the selection so the
+                control never displays a different cell than the page. */}
+            {selectedH3 && !cells.some((cell) => cell.h3Index === selectedH3) ? (
+              <option value={selectedH3}>
+                {CITY_NAMES[data?.cell?.cityCode] || data?.cell?.cityCode || 'City'} ·{' '}
+                {data?.cell?.h3Index === selectedH3 ? cellLabel(data.cell) : selectedH3} ·{' '}
+                {Number((data?.cell?.h3Index === selectedH3 ? data.cell.compositeRisk : 0) || 0).toFixed(2)}
+              </option>
+            ) : null}
           </Select>
           <span className={styles.selectorId}>{selectedH3 || 'No cell selected'}</span>
           <Button variant="secondary" size="sm" onClick={() => loadIntelligence(selectedH3)} loading={loading}>
@@ -666,7 +684,8 @@ export default function Intelligence() {
                   <h2 className={styles.agentTitle}>Incident resolution agents</h2>
                   <p className={styles.sectionNote}>
                     Detect → assess → retrieve → allocate → communicate → execute → escalate → learn.
-                    This is a dry run: it reads live state, writes an evidence sample, and leaves dispatch to an operator.
+                    This button is a dry run: it reads live state, writes an evidence sample, and leaves
+                    dispatch to an operator. Background autonomous runs commit dispatch when agent actions are enabled.
                   </p>
                 </div>
                 <Button variant="primary" onClick={runAgents} loading={running}>
