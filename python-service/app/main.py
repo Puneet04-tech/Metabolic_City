@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .agents import latest_runs, run_workflow
 from .autonomy import autonomy_status, start_autonomy, stop_autonomy
+from .backend_client import probe as probe_actions
 from .config import settings
 from .data_quality import telemetry_quality
 from .db import db, json_safe, ping, server_role
@@ -40,6 +41,18 @@ app.add_middleware(
 
 @app.on_event("startup")
 def startup() -> None:
+    # Announce the agent action gate once, so an advisory-only deploy is visible
+    # in the Render log instead of only in an empty actions list days later.
+    actions = settings.agent_actions_status()
+    if actions["armed"]:
+        print(
+            f"[startup] Agent actions ARMED ({actions['mode']}, "
+            f"severity {actions['minSeverity']}+, backend {actions['backend']})"
+        )
+    else:
+        print(f"[startup] Agent actions ADVISORY: {actions['detail']}")
+    for problem in actions["problems"]:
+        print(f"[startup] Agent action problem: {problem}")
     try:
         # spatialcells is owned by the Node backend and already has its own
         # unique h3Index index. Do not recreate it with a conflicting spec.
@@ -83,6 +96,7 @@ def health() -> dict[str, Any]:
         "databaseRole": server_role() if database_ready else "unavailable",
         "realtime": realtime_status(),
         "autonomy": autonomy_status(),
+        "agentActions": settings.agent_actions_status(),
         "features": {
             "cellMemory": True,
             "multiResolution": True,
@@ -115,6 +129,21 @@ def health() -> dict[str, Any]:
 @app.get("/v1/realtime/status")
 def realtime() -> dict[str, Any]:
     return realtime_status()
+
+
+@app.get("/v1/agent-actions/status")
+def agent_actions(probe: bool = False) -> dict[str, Any]:
+    """Why autonomous runs do or do not act, plus an optional live key check."""
+    status = settings.agent_actions_status()
+    status["nextStep"] = (
+        None
+        if status["armed"]
+        else "Set the listed variables on the intelligence service and redeploy; "
+        "INTELLIGENCE_ACTION_KEY must equal the backend service's value."
+    )
+    if probe:
+        status["probe"] = probe_actions()
+    return status
 
 
 @app.get("/v1/data-quality")

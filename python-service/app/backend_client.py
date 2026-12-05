@@ -43,3 +43,40 @@ def escalate(incident_id: str, run_id: str) -> dict[str, Any]:
 
 def notify(phones: list[str], message: str) -> dict[str, Any]:
     return _post("notify", {"phones": phones, "message": message})
+
+
+def probe() -> dict[str, Any]:
+    """Check that the backend is reachable and accepts this service's key.
+
+    The key check runs before the action dispatch, so an unknown action is a
+    safe probe: 422 means the shared secret matched, 401 means it did not, and
+    nothing is created, dispatched or messaged either way.
+    """
+    url = f"{settings.backend_api_url}/api/v1/internal/agent-action"
+    result: dict[str, Any] = {"url": url, "reachable": False, "keyAccepted": False}
+    if not settings.action_key:
+        result["reason"] = "INTELLIGENCE_ACTION_KEY is not configured"
+        return result
+    try:
+        response = httpx.post(
+            url,
+            json={"action": "__diagnostic__"},
+            headers={"x-intelligence-key": settings.action_key},
+            timeout=settings.agent_action_timeout_seconds,
+        )
+    except Exception as error:
+        result["reason"] = f"{type(error).__name__}: {str(error)[:240]}"
+        return result
+    result["reachable"] = True
+    result["statusCode"] = response.status_code
+    if response.status_code == 401:
+        result["reason"] = (
+            "Backend rejected the key: INTELLIGENCE_ACTION_KEY does not match "
+            "the backend service's value."
+        )
+    elif response.status_code == 422:
+        result["keyAccepted"] = True
+        result["reason"] = "Backend reachable and the shared action key was accepted."
+    else:
+        result["reason"] = f"Unexpected response ({response.status_code}): {response.text[:200]}"
+    return result

@@ -80,12 +80,7 @@ def _trace(state: IncidentState, node: str, summary: str, started: float, detail
 
 def _action_severities() -> set[str]:
     """Severities allowed to take real backend actions."""
-    minimum = settings.agent_min_severity
-    if minimum == "CRITICAL":
-        return {"CRITICAL"}
-    if minimum == "HIGH":
-        return {"HIGH", "CRITICAL"}
-    return {"LOW", "MODERATE", "HIGH", "CRITICAL"}
+    return set(settings.action_severities)
 
 
 def _can_act(state: IncidentState) -> bool:

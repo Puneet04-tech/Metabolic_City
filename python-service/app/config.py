@@ -101,6 +101,11 @@ class Settings:
         self.agent_min_severity = (
             os.getenv("INTELLIGENCE_AGENT_MIN_SEVERITY", "HIGH").strip().upper()
         )
+        self.backend_is_local = urlsplit(self.backend_api_url).hostname in {
+            "127.0.0.1",
+            "localhost",
+            "::1",
+        }
         self.agent_action_timeout_seconds = max(
             1, int(os.getenv("INTELLIGENCE_ACTION_TIMEOUT_MS", "10000")) / 1000
         )
@@ -165,6 +170,65 @@ class Settings:
         if "mongodb+srv://" in self.mongo_uri or "mongodb.net" in self.mongo_host:
             return "atlas"
         return "remote"
+
+    @property
+    def action_severities(self) -> list[str]:
+        """Severities allowed to commit real backend actions."""
+        ladder = ["LOW", "MODERATE", "HIGH", "CRITICAL"]
+        if self.agent_min_severity in ladder:
+            return ladder[ladder.index(self.agent_min_severity):]
+        return ["HIGH", "CRITICAL"]
+
+    @property
+    def backend_origin(self) -> str:
+        """Scheme and host only: the action URL is diagnosable, its path is not needed."""
+        parts = urlsplit(self.backend_api_url)
+        return f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else self.backend_api_url
+
+    def agent_actions_status(self) -> dict:
+        """Why the agents can or cannot act, without ever printing the key.
+
+        Advisory mode is silent otherwise: an autonomous run records an empty
+        ``actions`` list and looks like a design choice. This names the exact
+        missing variable so a deploy can be checked from /health alone.
+        """
+        missing: list[str] = []
+        problems: list[str] = []
+        if not self.agent_actions_enabled:
+            missing.append("INTELLIGENCE_AGENT_ACTIONS=true")
+        if not self.action_key:
+            missing.append("INTELLIGENCE_ACTION_KEY")
+        if self.is_production and self.backend_is_local:
+            missing.append("INTELLIGENCE_BACKEND_URL")
+            problems.append(
+                "INTELLIGENCE_BACKEND_URL points at localhost, which the deployed "
+                "service cannot reach. Set it to the backend's public URL."
+            )
+        armed = not missing
+        if armed:
+            detail = (
+                f"Agents may dispatch, escalate and send SMS for "
+                f"{'/'.join(self.action_severities)} runs through {self.backend_origin}."
+            )
+        else:
+            detail = (
+                "Agents run in advisory mode: dispatches are described but never "
+                "committed, so agent_runs.actions stays empty. Missing: "
+                + ", ".join(missing)
+                + "."
+            )
+        return {
+            "armed": armed,
+            "configured": self.agent_actions_enabled,
+            "mode": "autonomous" if armed else "advisory",
+            "minSeverity": self.agent_min_severity,
+            "severities": self.action_severities,
+            "backend": self.backend_origin,
+            "actionKeyConfigured": bool(self.action_key),
+            "missing": missing,
+            "problems": problems,
+            "detail": detail,
+        }
 
     @property
     def cloudflare_ready(self) -> bool:
