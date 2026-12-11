@@ -280,7 +280,25 @@ RATE_LIMIT_MAX=300
 REDIS_ENABLED=false
 REDIS_URL=redis://localhost:6379
 
-# Security
+# Email alerts: EMAIL_PROVIDER=brevo | resend (HTTPS API; Render free blocks SMTP)
+EMAIL_PROVIDER=brevo
+EMAIL_API_KEY=
+EMAIL_FROM=alerts@your-verified-sender.com
+EMAIL_FROM_NAME=Metabolic City
+# Staff registration code. Every staff sign-up (operator, administrator and
+# field crew) must supply it. Leave it empty to close staff registration
+# entirely. SIGNUP_FIELD_CREW_CODE optionally overrides it for field crews.
+SIGNUP_STAFF_CODE=
+SIGNUP_FIELD_CREW_CODE=
+LOGIN_MAX_FAILURES=8
+LOGIN_LOCK_MINUTES=15
+# SMS alerts: SMS_PROVIDER=twilio | textbelt | textbee
+# textbee free plan: 300 msgs/month (50/day) via your own Android phone.
+# textbelt with no TEXTBELT_API_KEY uses the free public key (1 free SMS/day).
+SMS_PROVIDER=textbee
+TEXTBEE_API_KEY=
+TEXTBEE_DEVICE_ID=
+TEXTBELT_API_KEY=
 TWILIO_ACCOUNT_SID=your-twilio-account-sid
 TWILIO_AUTH_TOKEN=your-twilio-auth-token
 TWILIO_FROM_NUMBER=your-twilio-phone-number

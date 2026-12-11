@@ -2,6 +2,7 @@ import { Incident } from '../models/Incident.js';
 import { User } from '../models/User.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { sendSms } from './sms.js';
+import { sendEmail } from './email.js';
 import { getRiskThreshold } from '../engine/risk.js';
 import { broadcastIncident } from '../engine/stream.js';
 
@@ -25,11 +26,7 @@ export async function evaluateEscalations() {
 
     if (!unhandledIncidents.length) return;
 
-    const managers = await User.find({
-      role: 'administrator',
-      active: true,
-      phone: { $exists: true, $type: 'string' },
-    });
+    const managers = await User.find({ role: 'administrator', active: true });
 
     for (const incident of unhandledIncidents) {
       const text = `[METABOLIC CITY ESCALATION] Critical incident at H3 cell ${incident.h3Index} (Risk: ${incident.riskScore.toFixed(
@@ -42,6 +39,13 @@ export async function evaluateEscalations() {
             await sendSms(manager.phone, text);
           } catch (smsErr) {
             console.error('[escalation] SMS notification error:', smsErr.message);
+          }
+        }
+        if (manager.email) {
+          try {
+            await sendEmail(manager.email, `[METABOLIC CITY ESCALATION] H3 ${incident.h3Index}`, text);
+          } catch (mailErr) {
+            console.error('[escalation] Email notification error:', mailErr.message);
           }
         }
       }

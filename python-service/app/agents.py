@@ -448,6 +448,7 @@ def execution(state: IncidentState) -> IncidentState:
                 "status": dispatched_incident.get("status"),
                 "crewId": (result.get("crew") or {}).get("id"),
                 "sms": result.get("sms"),
+                "email": result.get("email"),
             })
             progress.update({
                 "status": dispatched_incident.get("status") or status,

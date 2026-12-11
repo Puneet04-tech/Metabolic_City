@@ -122,11 +122,14 @@ export default function OperatorConsole() {
       }));
   }, [cells]);
 
-  // The city with the most cells is the one the operator sees first.
+  // Open on the operator's own municipality. Falling back to the busiest city
+  // would show a neighbouring municipality's cells to a scoped operator.
   useEffect(() => {
     if (city !== null || !cityOptions.length) return;
-    setCity(cityOptions[0].value);
-  }, [cityOptions, city]);
+    const own = canonicalCity(user.cityCode);
+    const match = cityOptions.find((option) => option.value === own);
+    setCity(match ? match.value : cityOptions[0].value);
+  }, [cityOptions, city, user.cityCode]);
 
   const cityCells = useMemo(() => {
     if (city === null) return [];

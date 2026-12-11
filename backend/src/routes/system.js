@@ -52,7 +52,13 @@ router.get('/status', protect, authorize('operator', 'admin'), async (req, res, 
 router.get('/forecast-accuracy', protect, authorize('operator', 'admin'), async (req, res, next) => {
   try {
     const hours = Math.min(Math.max(Number(req.query.hours) || 24, 1), 24 * 30);
-    const cityCode = req.query.cityCode || null;
+    // An operator may only read their own municipality's forecast record; the
+    // query string is a request, not an authorisation.
+    const requestedCity = req.query.cityCode ? String(req.query.cityCode).slice(0, 50) : null;
+    const cityCode =
+      req.user.role === 'admin' || req.user.role === 'administrator'
+        ? requestedCity
+        : req.user.cityCode || requestedCity;
     return res.json(await getForecastAccuracy({ hours, cityCode }));
   } catch (error) {
     return next(error);

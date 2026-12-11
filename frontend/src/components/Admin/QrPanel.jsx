@@ -52,18 +52,37 @@ export default function QrPanel({ cityCode: defaultCityCode = CITY_CODES[0].valu
     setGenerating(true);
     setError('');
     setCodes([]);
+
+    // An empty coordinate field becomes 0 in Number(''), which would produce a
+    // code for the Gulf of Guinea rather than the place the admin meant.
+    const normalized = locations.map((location) => ({
+      locationId: location.locationId,
+      latitude: Number(location.latitude),
+      longitude: Number(location.longitude),
+      label: location.label || location.locationId,
+    }));
+    const invalid = normalized.filter(
+      (location) =>
+        !Number.isFinite(location.latitude) ||
+        !Number.isFinite(location.longitude) ||
+        Math.abs(location.latitude) > 90 ||
+        Math.abs(location.longitude) > 180 ||
+        (location.latitude === 0 && location.longitude === 0)
+    );
+    if (invalid.length) {
+      setError(
+        `Latitude and longitude are required for every location (missing: ${invalid
+          .map((location) => location.locationId)
+          .join(', ')}).`
+      );
+      setGenerating(false);
+      return;
+    }
+
     try {
       const response = await apiRequest('/v1/qr/batch-generate', {
         method: 'POST',
-        body: {
-          cityCode,
-          locations: locations.map((location) => ({
-            locationId: location.locationId,
-            latitude: Number(location.latitude),
-            longitude: Number(location.longitude),
-            label: location.label || location.locationId,
-          })),
-        },
+        body: { cityCode, locations: normalized },
       });
       setCodes(response.qrCodes || []);
       push(`${(response.qrCodes || []).length} code${(response.qrCodes || []).length === 1 ? '' : 's'} generated.`, 'success');
@@ -175,8 +194,14 @@ export default function QrPanel({ cityCode: defaultCityCode = CITY_CODES[0].valu
         <ul className={styles.codes}>
           {codes.map((code) => (
             <li key={code.locationId} className={styles.code}>
-              <img className={styles.codeImage} src={code.qrCode} alt={`QR code for ${code.label || code.locationId}`} width={160} height={160} />
-              <p className={styles.codeLabel}>{code.label || code.locationId}</p>
+              <img
+                className={styles.codeImage}
+                src={code.qrCode}
+                alt={`QR code for ${code.label || code.data?.label || code.locationId}`}
+                width={160}
+                height={160}
+              />
+              <p className={styles.codeLabel}>{code.label || code.data?.label || code.locationId}</p>
               <p className={styles.codeId}>{code.locationId}</p>
               <Button variant="ghost" size="sm" onClick={() => copy(code.reportUrl)}>
                 <Copy size={13} aria-hidden="true" />

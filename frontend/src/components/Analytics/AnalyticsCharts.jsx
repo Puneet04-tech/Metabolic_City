@@ -127,7 +127,16 @@ export const CriticalIncidentsPerDayChart = memo(function CriticalIncidentsPerDa
   );
 });
 
-const PIPELINE_ORDER = ['APPROVED', 'DISPATCHED', 'ACKNOWLEDGED', 'ARRIVED', 'RESOLVED'];
+const PIPELINE_ORDER = [
+  'DETECTED',
+  'APPROVED',
+  'DISPATCHED',
+  'ACKNOWLEDGED',
+  'ARRIVED',
+  'ESCALATED',
+  'RESOLVED',
+  'OVERRIDDEN',
+];
 
 /** Where the incidents sit in the response pipeline — a stacked proportion bar. */
 export const ResponsePipelineChart = memo(function ResponsePipelineChart({ statusCounts }) {
@@ -135,7 +144,14 @@ export const ResponsePipelineChart = memo(function ResponsePipelineChart({ statu
   const rows = useMemo(() => {
     const counts = new Map((statusCounts || []).map((entry) => [entry._id, entry.count]));
     const total = [...counts.values()].reduce((sum, value) => sum + value, 0);
-    return PIPELINE_ORDER.filter((status) => counts.get(status)).map((status) => ({
+    // Every status the database holds must be drawn, otherwise the shares do
+    // not add up to the incident total. Unknown statuses keep their raw value.
+    const known = new Set(PIPELINE_ORDER);
+    const order = [
+      ...PIPELINE_ORDER.filter((status) => counts.get(status)),
+      ...[...counts.keys()].filter((status) => !known.has(status) && counts.get(status)),
+    ];
+    return order.map((status) => ({
       status,
       label: incidentStatusLabel(status),
       count: counts.get(status),

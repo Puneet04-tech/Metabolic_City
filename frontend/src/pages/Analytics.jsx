@@ -37,11 +37,14 @@ const defaultRange = () => {
 
 const STATUSES = [
   { value: 'all', label: 'All statuses' },
+  { value: 'DETECTED', label: 'Detected' },
   { value: 'APPROVED', label: 'Approved' },
   { value: 'DISPATCHED', label: 'Dispatched' },
   { value: 'ACKNOWLEDGED', label: 'Accepted' },
   { value: 'ARRIVED', label: 'On site' },
+  { value: 'ESCALATED', label: 'Escalated' },
   { value: 'RESOLVED', label: 'Resolved' },
+  { value: 'OVERRIDDEN', label: 'Overridden' },
 ];
 
 const inRange = (value, from, to) => {

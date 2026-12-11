@@ -7,17 +7,41 @@ import { Incident } from '../models/Incident.js';
 import { SpatialCell } from '../models/SpatialCell.js';
 import { synthesizeAction } from '../services/actionSynthesizer.js';
 import { AuditLog } from '../models/AuditLog.js';
+import { User } from '../models/User.js';
 import { getRiskThreshold } from '../engine/risk.js';
+import { getCityCodeVariants } from '../services/cityConfig.js';
 import { broadcastIncident } from '../engine/stream.js';
 
 const router = express.Router();
 
-const criticalOnly = async (h3Index) => {
+/**
+ * A municipality's operators act on its own cells. Admins keep the cross-city
+ * view the rest of the API gives them.
+ */
+function cityScope(user) {
+  if (!user?.cityCode) return {};
+  if (user.role === 'admin' || user.role === 'administrator') return {};
+  return { cityCode: { $in: getCityCodeVariants(user.cityCode) } };
+}
+
+function cellInScope(cell, user) {
+  if (!cell?.cityCode) return true;
+  if (user?.role === 'admin' || user?.role === 'administrator') return true;
+  if (!user?.cityCode) return false;
+  return getCityCodeVariants(user.cityCode).includes(String(cell.cityCode).toUpperCase());
+}
+
+const criticalOnly = async (h3Index, user) => {
   const cell = await SpatialCell.findOne({ h3Index }).lean();
   const threshold = await getRiskThreshold();
   if (!cell) {
     const error = new Error('H3 spatial cell not found.');
     error.status = 404;
+    throw error;
+  }
+  if (!cellInScope(cell, user)) {
+    const error = new Error('This spatial cell belongs to another municipality.');
+    error.status = 403;
     throw error;
   }
   // Removed threshold restriction - operators can dispatch any cell
@@ -39,7 +63,9 @@ router.get(
   async (req, res, next) => {
     try {
       const limit = Math.min(Number(req.query.limit) || 100, 200);
-      const filter = {};
+      // Another city's incidents, crew phone numbers and notes are not this
+      // operator's business just because the ID is guessable.
+      const filter = { ...cityScope(req.user) };
 
       if (req.query.status) {
         const statuses = req.query.status.split(',').map((s) => s.trim().toUpperCase());
@@ -69,7 +95,10 @@ router.get('/:incidentId', protect, authorize('operator', 'admin', 'field'), asy
       return res.status(422).json({ message: 'Invalid incident ID format.' });
     }
 
-    const incident = await Incident.findById(req.params.incidentId)
+    const incident = await Incident.findOne({
+      _id: req.params.incidentId,
+      ...cityScope(req.user),
+    })
       .populate('operatorId', 'name email staffId')
       .populate('assignedCrewId', 'name phone')
       .lean();
@@ -87,7 +116,7 @@ router.get('/:incidentId', protect, authorize('operator', 'admin', 'field'), asy
 // GET /api/v1/incidents/:h3Index/action - Synthesize action for critical cell
 router.get('/:h3Index/action', protect, authorize('operator', 'admin'), async (req, res, next) => {
   try {
-    const cell = await criticalOnly(req.params.h3Index);
+    const cell = await criticalOnly(req.params.h3Index, req.user);
     const transitAlerts = req.query.transitAlert ? (Array.isArray(req.query.transitAlert) ? req.query.transitAlert : [req.query.transitAlert]) : [];
     const action = await synthesizeAction(cell, transitAlerts);
 
@@ -118,7 +147,7 @@ router.get('/:h3Index/action', protect, authorize('operator', 'admin'), async (r
 // POST /api/v1/incidents/:h3Index/lock - Acquire mutex on cell decision
 router.post('/:h3Index/lock', protect, authorize('operator', 'admin'), async (req, res, next) => {
   try {
-    await criticalOnly(req.params.h3Index);
+    await criticalOnly(req.params.h3Index, req.user);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 60 * 1000); // 60s TTL
 
@@ -197,7 +226,7 @@ router.post(
 
     try {
       const { decision, overrideReason } = req.body;
-      const cell = await criticalOnly(req.params.h3Index);
+      const cell = await criticalOnly(req.params.h3Index, req.user);
 
       const lock = await CellLock.findOne({
         h3Index: cell.h3Index,
@@ -282,8 +311,34 @@ router.patch(
     }
 
     try {
+      if (!mongoose.isValidObjectId(req.params.incidentId)) {
+        return res.status(422).json({ message: 'Invalid incident ID format.' });
+      }
+
+      const existing = await Incident.findOne({
+        _id: req.params.incidentId,
+        ...cityScope(req.user),
+      }).lean();
+      if (!existing) {
+        return res.status(404).json({ message: 'Incident not found.' });
+      }
+
+      // A dispatch may only target a real, active crew account in the same
+      // municipality. Without this, any ID could be marked as a destination.
+      const crew = await User.findById(req.body.crewId);
+      if (!crew || crew.role !== 'field_crew' || crew.active === false) {
+        return res.status(422).json({ message: 'Assignments must target an active field crew account.' });
+      }
+      if (
+        existing.cityCode &&
+        crew.cityCode &&
+        !getCityCodeVariants(crew.cityCode).includes(String(existing.cityCode).toUpperCase())
+      ) {
+        return res.status(422).json({ message: 'That crew member belongs to a different municipality.' });
+      }
+
       const incident = await Incident.findByIdAndUpdate(
-        req.params.incidentId,
+        existing._id,
         {
           $set: {
             assignedCrewId: req.body.crewId,
@@ -321,7 +376,15 @@ router.post(
   '/:incidentId/notes',
   protect,
   authorize('operator', 'admin', 'field'),
-  [body('note').isString().trim().notEmpty().withMessage('Note text is required.')],
+  [
+    body('note')
+      .isString()
+      .trim()
+      .notEmpty()
+      .withMessage('Note text is required.')
+      .isLength({ max: 2000 })
+      .withMessage('Note text must be 2000 characters or fewer.'),
+  ],
   async (req, res, next) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -329,8 +392,12 @@ router.post(
     }
 
     try {
-      const incident = await Incident.findByIdAndUpdate(
-        req.params.incidentId,
+      if (!mongoose.isValidObjectId(req.params.incidentId)) {
+        return res.status(422).json({ message: 'Invalid incident ID format.' });
+      }
+
+      const incident = await Incident.findOneAndUpdate(
+        { _id: req.params.incidentId, ...cityScope(req.user) },
         {
           $push: {
             fieldNotes: {

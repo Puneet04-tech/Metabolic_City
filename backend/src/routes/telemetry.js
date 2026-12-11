@@ -1,5 +1,5 @@
 import express from 'express';
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { body, query, validationResult } from 'express-validator';
 import { protect, authorize } from '../middleware/auth.js';
 import { normalizeCityCode } from '../services/cityConfig.js';
@@ -10,6 +10,7 @@ import { normalizeCoordinates, recalculateCell } from '../engine/risk.js';
 import { buildEventIdentity } from '../services/eventProvenance.js';
 import { rateLimit } from 'express-rate-limit';
 import { addTelemetryEvent } from '../queues/telemetryQueue.js';
+import { safeUrl } from '../middleware/security.js';
 
 const router = express.Router();
 
@@ -18,6 +19,11 @@ function parseObservedAt(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
     throw new Error('timestamp must be a valid ISO 8601 date string.');
+  }
+  // A future timestamp would keep a report at the top of the recency window
+  // long after it was sent, so allow only a small clock-skew margin.
+  if (date.getTime() > Date.now() + 10 * 60 * 1000) {
+    throw new Error('timestamp cannot be in the future.');
   }
   return date;
 }
@@ -101,11 +107,17 @@ export async function ingest(sourceType, payload) {
       temperatureC: Number.isFinite(Number(payload.temperatureC)) ? Number(payload.temperatureC) : undefined,
       humidityPct: Number.isFinite(Number(payload.humidityPct)) ? Number(payload.humidityPct) : undefined,
       weatherCondition: payload.weatherCondition,
-      vulnerabilityScore: Number.isFinite(Number(payload.vulnerabilityScore)) ? Number(payload.vulnerabilityScore) : undefined,
-      category: payload.category,
+      vulnerabilityScore: Number.isFinite(Number(payload.vulnerabilityScore))
+        ? Math.min(100, Math.max(0, Number(payload.vulnerabilityScore)))
+        : undefined,
+      category: payload.category ? String(payload.category).slice(0, 60) : undefined,
       senderId: payload.senderId,
       reportText: payload.reportText ? String(payload.reportText).slice(0, 1000) : undefined,
-      imageUrls: Array.isArray(payload.imageUrls) ? payload.imageUrls.filter((url) => typeof url === 'string') : [],
+      // Evidence links must be absolute http(s); a javascript:/data: URL would
+      // become script execution when a console renders it.
+      imageUrls: Array.isArray(payload.imageUrls)
+        ? payload.imageUrls.map((url) => safeUrl(url)).filter(Boolean).slice(0, 5)
+        : [],
       rawPayload: provenancePayload,
     });
   } catch (error) {
@@ -124,9 +136,9 @@ export async function ingest(sourceType, payload) {
   return { event, cell };
 }
 
-async function handleIngest(sourceType, req, res) {
+async function handleIngest(sourceType, payload, res) {
   try {
-    const result = await ingest(sourceType, req.body || {});
+    const result = await ingest(sourceType, payload || {});
     return res.status(result.duplicate ? 200 : 201).json({
       accepted: true,
       duplicate: Boolean(result.duplicate),
@@ -134,15 +146,15 @@ async function handleIngest(sourceType, req, res) {
       cell: result.cell,
     });
   } catch (error) {
-    await writeDeadLetter(sourceType, req.body || {}, error);
+    await writeDeadLetter(sourceType, payload || {}, error);
     return res.status(422).json({ accepted: false, message: error.message, degraded: true });
   }
 }
 
 // Public citizen rate limiter to prevent report spam
 const citizenLimiter = rateLimit({
-  windowMs: 5 * 60 * 1000,
-  limit: 60,
+  windowMs: 10 * 60 * 1000,
+  limit: 20,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { message: 'Too many reports from this connection. Please try again in a few minutes.' },
@@ -158,21 +170,39 @@ const coordValidators = [
 router.post('/transit', protect, authorize('operator', 'admin'), coordValidators, (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(422).json({ accepted: false, message: errors.array()[0].msg });
-  return handleIngest('GTFS_TRANSIT', req, res);
+  return handleIngest('GTFS_TRANSIT', req.body || {}, res);
 });
 
 // POST /api/v1/telemetry/weather
 router.post('/weather', protect, authorize('operator', 'admin'), coordValidators, (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(422).json({ accepted: false, message: errors.array()[0].msg });
-  return handleIngest('WEATHER_API', req, res);
+  return handleIngest('WEATHER_API', req.body || {}, res);
 });
+
+/**
+ * A stable, non-identifying reporter id for a public report: the same network
+ * on the same day counts as the same reporter. It cannot be reversed to an IP
+ * address.
+ */
+function citizenSenderId(req) {
+  const address = req.ip || req.socket?.remoteAddress || 'unknown';
+  const day = new Date().toISOString().slice(0, 10);
+  return `CITIZEN_${createHash('sha256').update(`${address}|${day}`).digest('hex').slice(0, 24)}`;
+}
 
 // POST /api/v1/telemetry/citizen
 router.post('/citizen', citizenLimiter, coordValidators, (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(422).json({ accepted: false, message: errors.array()[0].msg });
-  return handleIngest('CITIZEN_311', req, res);
+
+  // Reporter identity is assigned by the server. When the client chose it, one
+  // person could send two reports that look like two independent witnesses and
+  // "corroborate" a hazard nobody else saw.
+  const payload = { ...(req.body || {}), senderId: citizenSenderId(req) };
+  delete payload.sourceType;
+  delete payload.h3Index;
+  return handleIngest('CITIZEN_311', payload, res);
 });
 
 // POST /api/v1/telemetry/batch - Bulk ingestion for survey or high frequency data

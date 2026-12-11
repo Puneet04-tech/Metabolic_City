@@ -71,21 +71,39 @@ export function auditLogMiddleware(req, res, next) {
 }
 
 /**
- * Sanitize request body to remove sensitive data
+ * Sanitize request body to remove sensitive data.
+ *
+ * Walks nested objects too: a credential inside a nested payload is still a
+ * credential, and the audit log is readable by administrators. The
+ * registration code is included because it provisions staff accounts.
  */
-function sanitizeBody(body) {
-  if (!body) return undefined;
+const SENSITIVE_FIELDS = new Set([
+  'password',
+  'token',
+  'accesstoken',
+  'refreshtoken',
+  'secret',
+  'apikey',
+  'invitecode',
+  'creditcard',
+  'authorization',
+  'cookie',
+]);
 
-  const sanitized = { ...body };
+function sanitizeBody(body, depth = 0) {
+  if (!body || typeof body !== 'object' || depth > 4) return body;
+  if (Array.isArray(body)) {
+    return body.slice(0, 20).map((item) => sanitizeBody(item, depth + 1));
+  }
 
-  // Remove sensitive fields
-  const sensitiveFields = ['password', 'token', 'secret', 'apiKey', 'creditCard'];
-  sensitiveFields.forEach((field) => {
-    if (sanitized[field]) {
-      sanitized[field] = '[REDACTED]';
+  const sanitized = {};
+  for (const [key, value] of Object.entries(body)) {
+    if (SENSITIVE_FIELDS.has(key.toLowerCase().replace(/[_-]/g, ''))) {
+      sanitized[key] = '[REDACTED]';
+      continue;
     }
-  });
-
+    sanitized[key] = sanitizeBody(value, depth + 1);
+  }
   return sanitized;
 }
 

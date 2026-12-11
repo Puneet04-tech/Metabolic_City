@@ -2,6 +2,7 @@ import { Alert } from '../models/Alert.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { TelemetryEvent } from '../models/TelemetryEvent.js';
 import { broadcastAlert } from '../engine/stream.js';
+import { getCityCodeVariants } from './cityConfig.js';
 
 const ACTIVE_STATUSES = ['OPEN', 'ACKNOWLEDGED'];
 const TERMINAL_STATUSES = ['RESOLVED', 'EXPIRED'];
@@ -303,6 +304,21 @@ export async function expireStaleAlerts() {
   return expired;
 }
 
+/**
+ * An alert belongs to the municipality that produced it. Operators may only
+ * act on their own; a guessed alert ID must read as "not found" rather than
+ * confirming that another city's alert exists.
+ */
+function assertAlertInMunicipality(alert, user) {
+  const role = user?.role;
+  if (role === 'admin' || role === 'administrator') return;
+  if (!alert?.cityCode || !user?.cityCode) return;
+  if (getCityCodeVariants(user.cityCode).includes(String(alert.cityCode).toUpperCase())) return;
+  const error = new Error('Alert not found.');
+  error.status = 404;
+  throw error;
+}
+
 export async function acknowledgeAlert(alertId, user) {
   const alert = await Alert.findById(alertId);
   if (!alert) {
@@ -310,6 +326,7 @@ export async function acknowledgeAlert(alertId, user) {
     error.status = 404;
     throw error;
   }
+  assertAlertInMunicipality(alert, user);
   if (TERMINAL_STATUSES.includes(alert.status)) {
     const error = new Error('A resolved or expired alert cannot be acknowledged.');
     error.status = 409;
@@ -347,6 +364,7 @@ export async function resolveAlert(alertId, user, note) {
     error.status = 404;
     throw error;
   }
+  assertAlertInMunicipality(alert, user);
   if (TERMINAL_STATUSES.includes(alert.status)) {
     const error = new Error('Alert is already resolved or expired.');
     error.status = 409;

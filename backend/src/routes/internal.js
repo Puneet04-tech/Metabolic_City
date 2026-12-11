@@ -7,6 +7,7 @@ import { User } from '../models/User.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { synthesizeAction } from '../services/actionSynthesizer.js';
 import { sendSms } from '../services/sms.js';
+import { sendEmail } from '../services/email.js';
 import { broadcastIncident } from '../engine/stream.js';
 
 const router = express.Router();
@@ -117,13 +118,16 @@ async function handleDispatch(body) {
     .populate('assignedCrewId', 'name phone')
     .lean();
 
+  const dispatchText =
+    message ||
+    `[METABOLIC CITY DISPATCH] ${incident.action?.dispatchText || `Incident at H3 ${h3Index}. Report to cell.`}`;
   const sms = crew.phone
-    ? await sendSms(
-        crew.phone,
-        message ||
-          `[METABOLIC CITY DISPATCH] ${incident.action?.dispatchText || `Incident at H3 ${h3Index}. Report to cell.`}`
-      )
+    ? await sendSms(crew.phone, dispatchText)
     : { sent: false, reason: 'crew_has_no_phone' };
+  // Email is a parallel channel: a crew member may have one, the other, or both.
+  const email = crew.email
+    ? await sendEmail(crew.email, `[METABOLIC CITY DISPATCH] H3 ${h3Index}`, dispatchText)
+    : { sent: false, reason: 'crew_has_no_email' };
 
   await AuditLog.create({
     action: 'AGENT_DISPATCH',
@@ -135,11 +139,20 @@ async function handleDispatch(body) {
       crewId: String(crew._id),
       incidentCreated: created,
       smsSent: Boolean(sms?.sent),
+      emailSent: Boolean(email?.sent),
     },
   });
 
   broadcastIncident(updated);
-  return { action: 'dispatch', dispatched: true, incident: updated, crew: { id: String(crew._id), name: crew.name }, sms, created };
+  return {
+    action: 'dispatch',
+    dispatched: true,
+    incident: updated,
+    crew: { id: String(crew._id), name: crew.name },
+    sms,
+    email,
+    created,
+  };
 }
 
 async function handleEscalate(body) {
@@ -166,8 +179,9 @@ async function handleEscalate(body) {
     { returnDocument: 'after' }
   ).lean();
 
-  const managers = await User.find({ role: 'administrator', active: true, phone: { $exists: true, $type: 'string' } });
+  const managers = await User.find({ role: 'administrator', active: true });
   const smsResults = [];
+  const emailResults = [];
   const text = `[METABOLIC CITY ESCALATION] Agent escalated incident at H3 ${incident.h3Index} (Risk: ${Number(incident.riskScore || 0).toFixed(1)}/10). Status was ${incident.status}.`;
   for (const manager of managers) {
     if (manager.phone) {
@@ -175,6 +189,13 @@ async function handleEscalate(body) {
         smsResults.push(await sendSms(manager.phone, text));
       } catch (smsErr) {
         smsResults.push({ sent: false, error: smsErr.message });
+      }
+    }
+    if (manager.email) {
+      try {
+        emailResults.push(await sendEmail(manager.email, `[METABOLIC CITY ESCALATION] H3 ${incident.h3Index}`, text));
+      } catch (mailErr) {
+        emailResults.push({ sent: false, error: mailErr.message });
       }
     }
   }
@@ -187,22 +208,40 @@ async function handleEscalate(body) {
   });
 
   broadcastIncident(updated);
-  return { action: 'escalate', escalated: true, incident: updated, sms: smsResults };
+  return { action: 'escalate', escalated: true, incident: updated, sms: smsResults, email: emailResults };
 }
 
 async function handleNotify(body) {
-  const { phones, message } = body || {};
-  if (!Array.isArray(phones) || !phones.length || phones.length > 10 || typeof message !== 'string' || !message.trim()) {
-    const error = new Error('phones (1-10) and message are required.');
+  const { phones, emails, message, subject } = body || {};
+  const phoneList = Array.isArray(phones) ? phones : [];
+  const emailList = Array.isArray(emails) ? emails : [];
+  const hasRecipients = phoneList.length + emailList.length > 0;
+  if (
+    !hasRecipients ||
+    phoneList.length > 10 ||
+    emailList.length > 10 ||
+    typeof message !== 'string' ||
+    !message.trim()
+  ) {
+    const error = new Error('message and 1-10 phones and/or emails are required.');
     error.status = 422;
     throw error;
   }
+
+  const text = message.slice(0, 1500);
   const results = [];
-  for (const phone of phones) {
+  for (const phone of phoneList) {
     try {
-      results.push(await sendSms(phone, message.slice(0, 1500)));
+      results.push(await sendSms(phone, text));
     } catch (smsErr) {
       results.push({ sent: false, error: smsErr.message });
+    }
+  }
+  for (const address of emailList) {
+    try {
+      results.push(await sendEmail(address, subject || '[METABOLIC CITY ALERT]', text));
+    } catch (mailErr) {
+      results.push({ sent: false, error: mailErr.message });
     }
   }
   return { action: 'notify', results };

@@ -4,7 +4,9 @@ import { AuditLog } from '../models/AuditLog.js';
 import { Incident } from '../models/Incident.js';
 import { SpatialCell } from '../models/SpatialCell.js';
 import { TelemetryEvent } from '../models/TelemetryEvent.js';
+import { User } from '../models/User.js';
 import { getRiskThreshold } from '../engine/risk.js';
+import { getCityCodeVariants } from '../services/cityConfig.js';
 
 const router = express.Router();
 
@@ -27,6 +29,27 @@ function msToReadable(ms) {
   if (ms < 60000) return `${(ms / 1000).toFixed(0)}s`;
   if (ms < 3600000) return `${(ms / 60000).toFixed(1)}m`;
   return `${(ms / 3600000).toFixed(2)}h`;
+}
+
+/** Municipal operators read their own city; admins keep the cross-city view. */
+function cityScope(user) {
+  if (!user?.cityCode) return {};
+  if (user.role === 'admin' || user.role === 'administrator') return {};
+  return { cityCode: { $in: getCityCodeVariants(user.cityCode) } };
+}
+
+async function auditScope(user) {
+  if (!user?.cityCode) return {};
+  if (user.role === 'admin' || user.role === 'administrator') return {};
+  const cityUsers = await User.find({
+    cityCode: { $in: getCityCodeVariants(user.cityCode) },
+  });
+  return {
+    $or: [
+      { actorId: { $in: cityUsers.map((account) => account._id) } },
+      { actorId: null, entityType: { $nin: ['incident', 'alert'] } },
+    ],
+  };
 }
 
 function velocityMetrics(incidents) {
@@ -75,8 +98,11 @@ function velocityMetrics(incidents) {
 // GET /api/v1/analytics/summary - Full operational dashboard aggregation
 router.get('/summary', protect, authorize('operator', 'admin'), async (req, res, next) => {
   try {
+    const incidentScope = cityScope(req.user);
+    const auditFilter = await auditScope(req.user);
     const [counts, recentIncidents, audits, threshold] = await Promise.all([
       Incident.aggregate([
+        ...(Object.keys(incidentScope).length ? [{ $match: incidentScope }] : []),
         {
           $group: {
             _id: '$status',
@@ -86,8 +112,8 @@ router.get('/summary', protect, authorize('operator', 'admin'), async (req, res,
           },
         },
       ]),
-      Incident.find().sort({ detectedAt: -1 }).limit(500).lean(),
-      AuditLog.find().sort({ createdAt: -1 }).limit(100).lean(),
+      Incident.find(incidentScope).sort({ detectedAt: -1 }).limit(500).lean(),
+      AuditLog.find(auditFilter).sort({ createdAt: -1 }).limit(100).lean(),
       getRiskThreshold(),
     ]);
 
@@ -129,7 +155,7 @@ router.get('/risk-heatmap', protect, authorize('operator', 'admin'), async (req,
   try {
     const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const cells = await SpatialCell.find(
-      { lastUpdated: { $gte: cutoff } },
+      { lastUpdated: { $gte: cutoff }, ...cityScope(req.user) },
       {
         h3Index: 1,
         latitude: 1,
@@ -157,7 +183,7 @@ router.get('/telemetry-volume', protect, authorize('operator', 'admin'), async (
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
     const volumeByHour = await TelemetryEvent.aggregate([
-      { $match: { observedAt: { $gte: oneDayAgo } } },
+      { $match: { observedAt: { $gte: oneDayAgo }, ...cityScope(req.user) } },
       {
         $group: {
           _id: {

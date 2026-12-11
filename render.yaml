@@ -151,3 +151,27 @@ services:
         value: 60000
       - key: RATE_LIMIT_MAX
         value: 300
+      # SMS alerts. textbee free plan: 300 msgs/month (50/day) via an Android
+      # phone registered at app.textbee.dev. TEXTBEE_DEVICE_ID is only needed
+      # when the account has more than one device.
+      - key: SMS_PROVIDER
+        value: textbee
+      - key: TEXTBEE_API_KEY
+        sync: false
+      - key: TEXTBEE_DEVICE_ID
+        sync: false
+      # Email alerts. HTTPS API because Render free blocks outbound SMTP.
+      - key: EMAIL_PROVIDER
+        value: brevo
+      - key: EMAIL_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: EMAIL_FROM_NAME
+        value: Metabolic City
+      # No staff role self-registers without this code (operators,
+      # administrators and field crews).
+      - key: SIGNUP_STAFF_CODE
+        sync: false
+      - key: SIGNUP_FIELD_CREW_CODE
+        sync: false

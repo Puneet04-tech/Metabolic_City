@@ -362,7 +362,7 @@ export default function Intelligence() {
             value={overview?.historicalIncidents ?? '—'}
             period="Indexed for retrieval"
           />
-          <StatBlock label="Agent runs" value={overview?.agentRuns ?? '—'} period="Workflows recorded for every cell" />
+          <StatBlock label="Agent runs" value={overview?.agentRuns ?? '—'} period="Recorded workflows across the watched cells" />
         </section>
 
         <section className={styles.qualityCard} aria-label="Live data quality">

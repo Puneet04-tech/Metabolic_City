@@ -13,6 +13,10 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true, select: false },
     organization: { type: String, default: 'Metabolic City' },
     active: { type: Boolean, default: true },
+    // Sign-in throttling, enforced per account rather than per IP so a
+    // distributed credential-stuffing run still hits a wall.
+    failedLoginAttempts: { type: Number, default: 0 },
+    lockUntil: { type: Date, default: null },
   },
   { timestamps: true }
 );

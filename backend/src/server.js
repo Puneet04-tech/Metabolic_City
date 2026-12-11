@@ -5,7 +5,8 @@ import morgan from 'morgan';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
 import path from 'node:path';
-import { existsSync, readFile } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { rateLimit } from 'express-rate-limit';
 import authRoutes from './routes/auth.js';
@@ -34,6 +35,7 @@ import { startForecastVerifier, stopForecastVerifier } from './services/forecast
 import intelligenceRoutes from './routes/intelligence.js';
 import internalRoutes from './routes/internal.js';
 import { allowedOrigins, isAllowedOrigin, sameHost } from './config/origins.js';
+import { rejectUnsafeQuery, stripUnsafeBodyKeys } from './middleware/security.js';
 
 dotenv.config();
 
@@ -44,6 +46,33 @@ const app = express();
 const port = Number(process.env.PORT) || 5000;
 const isProd = process.env.NODE_ENV === 'production';
 
+// Single-service deploy: serve the built frontend when it exists.
+// In development there is no dist folder, so Vite dev server is used instead.
+// res.sendFile() requires an absolute path, so resolve FRONTEND_DIST here
+// instead of trusting the env var to be absolute.
+const frontendDist = path.resolve(
+  process.env.FRONTEND_DIST || path.join(process.cwd(), '../frontend/dist')
+);
+
+/**
+ * Hashes the inline <script> blocks Vite leaves in index.html so the CSP can
+ * allow exactly those and nothing else. Derived from the same file the browser
+ * receives, so the hash cannot drift from the served build.
+ */
+function inlineScriptHashes(distPath) {
+  try {
+    const html = readFileSync(path.join(distPath, 'index.html'), 'utf8');
+    const hashes = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)]
+      .map((match) => match[1])
+      .filter((body) => body.trim())
+      .map((body) => `'sha256-${createHash('sha256').update(body).digest('base64')}'`);
+    // Fallback keeps the app usable if the shell changes shape unexpectedly.
+    return hashes.length ? hashes : ["'unsafe-inline'"];
+  } catch {
+    return ["'unsafe-inline'"];
+  }
+}
+
 // Trust the first proxy hop (needed for correct client IP behind reverse proxy).
 app.set('trust proxy', 1);
 
@@ -51,7 +80,25 @@ app.set('trust proxy', 1);
 // Helmet.js for security headers, CSP, HSTS
 app.use(
   helmet({
-    contentSecurityPolicy: false, // Disable for now - frontend inline scripts need adjustment
+    // A restrictive policy: scripts only from this origin plus the hashes of
+    // the shell's own inline boot script, no framing, no plugins. Fonts come
+    // from Google Fonts, and map tiles from an https tile server.
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", ...inlineScriptHashes(frontendDist)],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+        connectSrc: ["'self'", 'https:', 'wss:'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+        workerSrc: ["'self'", 'blob:'],
+      },
+    },
     crossOriginEmbedderPolicy: false,
     strictTransportSecurity: isProd ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
     // Keep the origin in the Referer of cross-site requests. Map tiles are
@@ -95,6 +142,13 @@ if (isProd) {
 }
 
 app.use(express.json({ limit: '100kb' }));
+
+// PRINCIPLE: Security - Defense in Depth (Layer 2.5: Injection Hardening)
+// Reject Mongo operator-shaped query strings and strip operator/prototype keys
+// from bodies before any route sees them.
+app.use(rejectUnsafeQuery);
+app.use(stripUnsafeBodyKeys);
+
 app.use(morgan(isProd ? 'combined' : 'dev'));
 
 // PRINCIPLE: Security - Defense in Depth (Layer 3: Rate Limiting)
@@ -137,7 +191,6 @@ const healthHandler = (req, res) => {
       mongodb: dbReady ? 'ready' : 'unavailable',
       authentication: 'ready',
       h3: 'ready',
-      intelligence: process.env.INTELLIGENCE_SERVICE_URL || 'http://127.0.0.1:8001',
       circuitBreakers: circuitStatus,
       pipeline: getPipelineStatus(),
     },
@@ -165,13 +218,6 @@ app.use('/api/v1/system', systemRoutes);
 app.use('/api/v1/intelligence', intelligenceRoutes);
 app.use('/api/v1/internal', internalRoutes);
 
-// Single-service deploy: serve the built frontend when it exists.
-// In development there is no dist folder, so Vite dev server is used instead.
-// res.sendFile() requires an absolute path, so resolve FRONTEND_DIST here
-// instead of trusting the env var to be absolute.
-const frontendDist = path.resolve(
-  process.env.FRONTEND_DIST || path.join(process.cwd(), '../frontend/dist')
-);
 console.log('[server] Frontend dist path:', frontendDist, 'exists:', existsSync(frontendDist));
 if (existsSync(frontendDist)) {
   // Force correct MIME types BEFORE static serving

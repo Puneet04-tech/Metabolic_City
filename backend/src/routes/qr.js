@@ -54,16 +54,21 @@ router.post('/generate', protect, authorize('operator', 'admin'), async (req, re
       });
     }
 
+    // A code without a real coordinate pair produces a report form that can
+    // never be submitted (or, worse, one anchored at 0,0), so refuse it here.
     const coords = normalizeCoordinates(req.body.latitude, req.body.longitude);
+    if (!coords || (coords.latitude === 0 && coords.longitude === 0)) {
+      return res.status(400).json({
+        error: 'ERR_INVALID_LOCATION',
+        message: 'Latitude and longitude are required for a location code.',
+      });
+    }
 
-    // Generate H3 index if lat/lon provided
     let h3Index = null;
-    if (coords) {
-      try {
-        h3Index = h3.latLngToCell(coords.latitude, coords.longitude, 8);
-      } catch (error) {
-        console.error('H3 generation error:', error);
-      }
+    try {
+      h3Index = h3.latLngToCell(coords.latitude, coords.longitude, 8);
+    } catch (error) {
+      console.error('H3 generation error:', error);
     }
 
     // QR Code Data Structure. Coordinates travel with the code so a resident
@@ -73,7 +78,7 @@ router.post('/generate', protect, authorize('operator', 'admin'), async (req, re
       cityCode: normalizedCityCode,
       locationId,
       h3Index,
-      ...(coords || {}),
+      ...coords,
       label: label || `Location ${locationId}`,
       createdAt: new Date().toISOString()
     };
@@ -124,6 +129,22 @@ router.post('/batch-generate', protect, authorize('operator', 'admin'), async (r
       });
     }
 
+    // A code without a real coordinate pair produces a report form that can
+    // never be submitted (or, worse, one anchored at 0,0), so refuse it here.
+    const invalidLocations = locations
+      .filter((location) => {
+        const coords = normalizeCoordinates(location.latitude, location.longitude);
+        return !coords || (coords.latitude === 0 && coords.longitude === 0);
+      })
+      .map((location) => location.locationId || 'unnamed location');
+
+    if (invalidLocations.length) {
+      return res.status(400).json({
+        error: 'ERR_INVALID_LOCATION',
+        message: `Latitude and longitude are required for every location (missing: ${invalidLocations.join(', ')}).`,
+      });
+    }
+
     const frontendUrl = getFrontendUrl();
 
     const qrCodes = await Promise.all(
@@ -167,6 +188,7 @@ router.post('/batch-generate', protect, authorize('operator', 'admin'), async (r
 
         return {
           locationId,
+          label: qrData.label,
           qrCode: qrCodeDataURL,
           reportUrl,
           data: qrData,

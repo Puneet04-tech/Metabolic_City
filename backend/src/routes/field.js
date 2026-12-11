@@ -7,6 +7,7 @@ import { broadcastIncident } from '../engine/stream.js';
 import { ingest } from './telemetry.js';
 import { congestionLevelFor } from '../services/trafficService.js';
 import { getCityCodeVariants } from '../services/cityConfig.js';
+import { safeUrl } from '../middleware/security.js';
 
 const router = express.Router();
 const allowedStatuses = ['ACKNOWLEDGED', 'ARRIVED', 'RESOLVED'];
@@ -37,7 +38,24 @@ router.get('/tasks', protect, authorize('field', 'admin'), async (req, res, next
       .limit(50)
       .lean();
 
-    return res.json({ count: incidents.length, incidents });
+    // An incident nobody closed is not live work months later. Flag anything
+    // past the freshness window so the board can say so, and keep stale tasks
+    // behind current ones instead of presenting them as today's queue.
+    const staleHours = Number(process.env.FIELD_TASK_STALE_HOURS) || 72;
+    const now = Date.now();
+    const withAge = incidents.map((incident) => ({
+      ...incident,
+      stale:
+        Boolean(incident.detectedAt) &&
+        now - new Date(incident.detectedAt).getTime() > staleHours * 60 * 60 * 1000,
+    }));
+    withAge.sort(
+      (left, right) =>
+        Number(Boolean(left.stale)) - Number(Boolean(right.stale)) ||
+        new Date(right.detectedAt || 0) - new Date(left.detectedAt || 0)
+    );
+
+    return res.json({ count: withAge.length, incidents: withAge });
   } catch (error) {
     return next(error);
   }
@@ -71,7 +89,12 @@ router.post('/sync', protect, authorize('field', 'admin'), async (req, res, next
       if (status === 'RESOLVED') {
         fields.resolvedAt = new Date();
         if (resolutionNote) fields.resolutionNote = String(resolutionNote).slice(0, 1000);
-        if (resolutionPhotoUrl) fields.resolutionPhotoUrl = String(resolutionPhotoUrl);
+        if (resolutionPhotoUrl) {
+          // Only absolute http(s) evidence links are stored; a javascript: or
+          // data: URL must not reach a console's <a href>/<img src>.
+          const photo = safeUrl(resolutionPhotoUrl);
+          if (photo) fields.resolutionPhotoUrl = photo;
+        }
         if (Number.isFinite(Number(latitude))) fields.resolutionLatitude = Number(latitude);
         if (Number.isFinite(Number(longitude))) fields.resolutionLongitude = Number(longitude);
       }
@@ -217,9 +240,15 @@ router.post(
         longitude: req.body.longitude,
         reportText: `[FIELD CREW VERIFIED REPORT] ${req.body.reportText}`,
         senderId: `CREW_${req.user._id}`,
-        category: req.body.category || 'GENERAL_HAZARD',
-        imageUrls: req.body.imageUrls || [],
-        vulnerabilityScore: Number(req.body.vulnerabilityScore) || undefined,
+        category: req.body.category ? String(req.body.category).slice(0, 60) : 'GENERAL_HAZARD',
+        imageUrls: Array.isArray(req.body.imageUrls)
+          ? req.body.imageUrls.map((url) => safeUrl(url)).filter(Boolean).slice(0, 5)
+          : [],
+        // A crew rating is evidence, not a dial: keep it inside the 0-100 scale
+        // the risk engine expects.
+        vulnerabilityScore: Number.isFinite(Number(req.body.vulnerabilityScore))
+          ? Math.min(100, Math.max(0, Number(req.body.vulnerabilityScore)))
+          : undefined,
         cityCode: req.user.cityCode,
       });
 

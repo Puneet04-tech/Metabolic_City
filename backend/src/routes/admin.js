@@ -7,6 +7,7 @@ import { SpatialCell } from '../models/SpatialCell.js';
 import { classifyRiskLevel, getActiveWeights, getRiskThreshold, recalculateAllActiveCells } from '../engine/risk.js';
 import { User } from '../models/User.js';
 import { AuditLog } from '../models/AuditLog.js';
+import { getCityCodeVariants } from '../services/cityConfig.js';
 
 const router = express.Router();
 
@@ -166,6 +167,23 @@ router.patch('/users/:userId/active', protect, authorize('admin'), async (req, r
       return res.status(422).json({ message: 'Invalid user ID format.' });
     }
 
+    // An administrator cannot lock themselves out, and governs one
+    // municipality: another city's accounts are not theirs to deactivate,
+    // even when the ID is known.
+    if (String(req.params.userId) === String(req.user._id)) {
+      return res.status(422).json({ message: 'You cannot change your own account status.' });
+    }
+
+    const target = await User.findById(req.params.userId);
+    if (
+      !target ||
+      (target.cityCode &&
+        req.user.cityCode &&
+        !getCityCodeVariants(req.user.cityCode).includes(String(target.cityCode).toUpperCase()))
+    ) {
+      return res.status(404).json({ message: 'User not found.' });
+    }
+
     const active = Boolean(req.body?.active);
     const result = await User.updateOne({ _id: req.params.userId }, { $set: { active } });
 
@@ -188,8 +206,22 @@ router.get('/audit-logs', protect, authorize('admin'), async (req, res, next) =>
   try {
     const limit = Math.min(Number(req.query.limit) || 100, 500);
     const filter = {};
-    if (req.query.action) filter.action = req.query.action;
-    if (req.query.entityType) filter.entityType = req.query.entityType;
+
+    // Audit entries name people, emails and decisions. A municipal admin sees
+    // their own city's actors, plus unattributed system entries that are not
+    // tied to another city's incident or alert.
+    if (req.user.cityCode) {
+      const cityUsers = await User.find({
+        cityCode: { $in: getCityCodeVariants(req.user.cityCode) },
+      });
+      filter.$or = [
+        { actorId: { $in: cityUsers.map((account) => account._id) } },
+        { actorId: null, entityType: { $nin: ['incident', 'alert'] } },
+      ];
+    }
+
+    if (req.query.action) filter.action = String(req.query.action).slice(0, 60);
+    if (req.query.entityType) filter.entityType = String(req.query.entityType).slice(0, 60);
 
     const logs = await AuditLog.find(filter)
       .populate('actorId', 'name email role staffId')

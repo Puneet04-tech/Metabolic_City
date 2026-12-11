@@ -99,6 +99,34 @@ const authLimiter = rateLimit({
 
 const normalizeRole = (role) => roleAliases[(role || '').toString().trim().toLowerCase()] || '';
 
+const STAFF_CODE_ERROR =
+  'Staff accounts are issued by your municipality. A valid registration code is required.';
+const INVALID_LOGIN_MESSAGE = 'Invalid credentials for the selected role.';
+
+/**
+ * A field crew signs in with a phone, so it may have its own provisioning
+ * code; when none is configured the staff code covers it too.
+ */
+const staffCodeFor = (role) => {
+  const configured =
+    role === 'field_crew'
+      ? process.env.SIGNUP_FIELD_CREW_CODE || process.env.SIGNUP_STAFF_CODE
+      : process.env.SIGNUP_STAFF_CODE;
+  return String(configured || '').trim();
+};
+
+const safeEqual = (supplied, expected) => {
+  if (!supplied || !expected) return false;
+  const left = Buffer.from(supplied);
+  const right = Buffer.from(expected);
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+};
+
+// Per-account throttling, so credential stuffing from many addresses still
+// runs into a lock instead of only the per-IP limiter.
+const LOGIN_MAX_FAILURES = Number(process.env.LOGIN_MAX_FAILURES) || 8;
+const LOGIN_LOCK_MINUTES = Number(process.env.LOGIN_LOCK_MINUTES) || 15;
+
 const validateBody = (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
@@ -158,6 +186,16 @@ router.post('/signup', authLimiter, signupValidators, async (req, res) => {
     const roleErrors = validateSignupRoleFields(role, req.body);
     if (roleErrors.length) {
       return res.status(400).json({ message: roleErrors[0] });
+    }
+
+    // No staff role is self-service. Knowing a city code must never be enough
+    // to open a console, receive dispatch messages, or vouch for a report as
+    // field-verified. The comparison is constant-time and fails closed when no
+    // code is configured.
+    const expectedCode = staffCodeFor(role);
+    const providedCode = String(req.body.inviteCode || '').trim();
+    if (!safeEqual(providedCode, expectedCode)) {
+      return res.status(403).json({ message: STAFF_CODE_ERROR });
     }
 
     const cityCode = req.body.cityCode.trim();
@@ -235,17 +273,38 @@ router.post('/login', authLimiter, commonValidators, async (req, res) => {
 
     const userRecord = await User.findOne(query);
     if (!userRecord) {
-      return res.status(401).json({ message: 'Invalid credentials or inactive account for the selected role.' });
+      return res.status(401).json({ message: INVALID_LOGIN_MESSAGE });
+    }
+
+    // One message for every failure: a different reply for an unknown staff ID
+    // and a wrong password tells an attacker which IDs exist.
+    if (userRecord.lockUntil && new Date(userRecord.lockUntil).getTime() > Date.now()) {
+      return res.status(429).json({
+        message: 'Too many failed sign-in attempts for this account. Try again later.',
+      });
     }
 
     const user = userRecord.select ? userRecord.select('+password') : { ...userRecord };
     if (!user.password) {
-      return res.status(401).json({ message: 'Invalid credentials for the selected role.' });
+      return res.status(401).json({ message: INVALID_LOGIN_MESSAGE });
     }
 
     const isPasswordValid = await bcrypt.compare(req.body.password, user.password);
     if (!isPasswordValid) {
-      return res.status(401).json({ message: 'Incorrect password or authentication token.' });
+      const attempts = Number(user.failedLoginAttempts || 0) + 1;
+      const lockUntil =
+        attempts >= LOGIN_MAX_FAILURES ? new Date(Date.now() + LOGIN_LOCK_MINUTES * 60 * 1000) : null;
+      await User.updateOne(user._id, {
+        $set: {
+          failedLoginAttempts: lockUntil ? 0 : attempts,
+          ...(lockUntil ? { lockUntil } : {}),
+        },
+      });
+      return res.status(401).json({ message: INVALID_LOGIN_MESSAGE });
+    }
+
+    if (user.failedLoginAttempts || user.lockUntil) {
+      await User.updateOne(user._id, { $set: { failedLoginAttempts: 0, lockUntil: null } });
     }
 
     await AuditLog.create({

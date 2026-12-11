@@ -11,55 +11,161 @@ function normalizePhoneNumber(phone) {
   return cleaned;
 }
 
+const REQUEST_TIMEOUT_MS = 10000;
+
+async function postForm(url, bodyParams, headers = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
+      body: bodyParams,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function postJson(url, payload, headers = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function twilioConfigured() {
+  const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER } = process.env;
+  return Boolean(TWILIO_ACCOUNT_SID && TWILIO_AUTH_TOKEN && TWILIO_FROM_NUMBER);
+}
+
+/**
+ * Which gateway to use. SMS_PROVIDER (twilio | textbelt | textbee) wins when
+ * set; otherwise the first provider with credentials configured.
+ */
+export function smsProvider() {
+  const explicit = String(process.env.SMS_PROVIDER || '').trim().toLowerCase();
+  if (explicit === 'textbelt' || explicit === 'twilio' || explicit === 'textbee') return explicit;
+  if (process.env.TEXTBEE_API_KEY) return 'textbee';
+  if (process.env.TEXTBELT_API_KEY) return 'textbelt';
+  if (twilioConfigured()) return 'twilio';
+  return null;
+}
+
+async function sendViaTwilio(to, body) {
+  const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER } = process.env;
+  const credentials = Buffer.from(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`).toString('base64');
+
+  const response = await postForm(
+    `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json`,
+    new URLSearchParams({ To: to, From: TWILIO_FROM_NUMBER, Body: body }),
+    { Authorization: `Basic ${credentials}` }
+  );
+
+  if (!response.ok) {
+    const errBody = await response.text();
+    throw new Error(`Twilio HTTP ${response.status}: ${errBody}`);
+  }
+
+  const result = await response.json();
+  return { sent: true, provider: 'twilio', messageId: result.sid };
+}
+
+/**
+ * Textbelt: https://textbelt.com. The public key "textbelt" sends one free
+ * text per day to any supported destination (India included); a paid key
+ * raises the daily quota. Set TEXTBELT_API_KEY to use your own key.
+ */
+async function sendViaTextbelt(to, body) {
+  const key = process.env.TEXTBELT_API_KEY || 'textbelt';
+
+  const response = await postForm(
+    'https://textbelt.com/text',
+    new URLSearchParams({ phone: to, message: body, key })
+  );
+
+  const result = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(`Textbelt HTTP ${response.status}: ${JSON.stringify(result)}`);
+  }
+  if (!result || result.success === false) {
+    const reasonText = result?.error || 'unknown_error';
+    console.warn(`[sms] Textbelt refused message to ${to}: ${reasonText}`);
+    return { sent: false, provider: 'textbelt', reason: reasonText, quotaRemaining: result?.quotaRemaining };
+  }
+
+  return {
+    sent: true,
+    provider: 'textbelt',
+    messageId: result.textId ? String(result.textId) : undefined,
+    quotaRemaining: result.quotaRemaining,
+  };
+}
+
+/**
+ * textbee: https://textbee.dev. Free plan sends 300 messages/month (50/day)
+ * through an Android phone you register; no card and no trial credits.
+ * Needs TEXTBEE_API_KEY and, optionally, TEXTBEE_DEVICE_ID when the account
+ * has more than one device.
+ */
+async function sendViaTextbee(to, body) {
+  const apiKey = process.env.TEXTBEE_API_KEY;
+  if (!apiKey) throw new Error('TEXTBEE_API_KEY is not set');
+
+  const baseUrl = (process.env.TEXTBEE_BASE_URL || 'https://api.textbee.dev/api/v1').replace(/\/$/, '');
+  const payload = { recipients: [to], message: body };
+  if (process.env.TEXTBEE_DEVICE_ID) payload.deviceId = process.env.TEXTBEE_DEVICE_ID;
+
+  const response = await postJson(`${baseUrl}/gateway/send-sms`, payload, { 'x-api-key': apiKey });
+  const result = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    const detail = result?.message || result?.error || JSON.stringify(result);
+    throw new Error(`textbee HTTP ${response.status}: ${detail}`);
+  }
+
+  const data = result?.data || result || {};
+  return {
+    sent: true,
+    provider: 'textbee',
+    messageId: data.smsBatchId || data.id || undefined,
+    status: data.status,
+  };
+}
+
 export async function sendSms(to, body) {
   const normalizedPhone = normalizePhoneNumber(to);
   if (!normalizedPhone) {
     return { sent: false, reason: 'recipient_missing_or_invalid' };
   }
 
-  const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER } = process.env;
+  const provider = smsProvider();
 
-  if (!TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN || !TWILIO_FROM_NUMBER) {
+  if (!provider) {
     if (process.env.NODE_ENV !== 'production') {
       console.log(`[sms-mock] To: ${normalizedPhone} | Message: "${body}"`);
       return { sent: true, mocked: true, messageId: `mock_${Date.now()}` };
     }
-    console.warn(`[sms] Twilio credentials not configured; SMS notification bypassed for ${normalizedPhone}.`);
-    return { sent: false, reason: 'twilio_not_configured' };
+    console.warn(`[sms] No SMS provider configured; SMS notification bypassed for ${normalizedPhone}.`);
+    return { sent: false, reason: 'sms_provider_not_configured' };
   }
 
-  const credentials = Buffer.from(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`).toString('base64');
-  const bodyParams = new URLSearchParams({
-    To: normalizedPhone,
-    From: TWILIO_FROM_NUMBER,
-    Body: body,
-  });
-
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-
-    const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${credentials}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: bodyParams,
-      signal: controller.signal,
-    });
-
-    clearTimeout(timeout);
-
-    if (!response.ok) {
-      const errBody = await response.text();
-      throw new Error(`Twilio HTTP ${response.status}: ${errBody}`);
-    }
-
-    const result = await response.json();
-    return { sent: true, messageId: result.sid };
+    if (provider === 'textbelt') return await sendViaTextbelt(normalizedPhone, body);
+    if (provider === 'textbee') return await sendViaTextbee(normalizedPhone, body);
+    return await sendViaTwilio(normalizedPhone, body);
   } catch (error) {
-    console.error(`[sms] Failed to send SMS to ${normalizedPhone}:`, error.message);
-    return { sent: false, error: error.message };
+    console.error(`[sms] Failed to send SMS to ${normalizedPhone} via ${provider}:`, error.message);
+    return { sent: false, provider, error: error.message };
   }
 }

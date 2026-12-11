@@ -60,6 +60,7 @@ const EMPTY = {
   email: '',
   jurisdiction: '',
   identifier: '',
+  inviteCode: '',
   password: '',
 };
 
@@ -131,6 +132,9 @@ export default function AuthForm({ mode = 'signin' }) {
         payload.name = values.name.trim();
         payload.email = values.email.trim();
         payload.jurisdiction = values.jurisdiction.trim();
+        // Every staff role needs the code the municipality issues. Knowing a
+        // city code is not proof that someone works for it.
+        payload.inviteCode = values.inviteCode.trim();
       }
 
       try {
@@ -311,6 +315,24 @@ export default function AuthForm({ mode = 'signin' }) {
           />
         )}
       </FormField>
+
+      {isSignUp ? (
+        <FormField
+          label="Staff registration code"
+          required
+          hint="Issued by your municipality. Every staff account, including a field crew, needs it."
+        >
+          {(props) => (
+            <Input
+              {...props}
+              value={values.inviteCode}
+              onChange={(event) => setValue('inviteCode', event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          )}
+        </FormField>
+      ) : null}
 
       <FormField
         label="Password"

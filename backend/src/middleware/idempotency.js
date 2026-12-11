@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { createHash } from 'node:crypto';
 
 /**
  * Idempotency Key Schema
@@ -24,15 +25,32 @@ export const IdempotencyKey = mongoose.models.IdempotencyKey || mongoose.model('
  * Usage: Add idempotencyKey to request headers or body
  */
 export function idempotencyMiddleware(req, res, next) {
-  const idempotencyKey = req.headers['idempotency-key'] || req.body?.idempotencyKey;
+  const rawKey = req.headers['idempotency-key'] || req.body?.idempotencyKey;
 
-  if (!idempotencyKey) {
+  if (!rawKey) {
     // No idempotency key provided, proceed normally
     return next();
   }
 
+  // Reads are not cached, and auth responses are never replayed: a cached
+  // sign-in response would hand the same JWT to whoever repeats the key.
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  if (req.path.startsWith('/auth')) return next();
+
+  const idempotencyKey = String(rawKey).trim();
+  if (!idempotencyKey || idempotencyKey.length > 200) {
+    return res.status(400).json({ message: 'Invalid Idempotency-Key header.' });
+  }
+
+  // Namespace the key by the caller so two clients that happen to pick the
+  // same key never read each other's cached response.
+  const caller = req.headers.authorization
+    ? createHash('sha256').update(req.headers.authorization).digest('hex').slice(0, 16)
+    : 'anonymous';
+  const cacheKey = `${caller}:${idempotencyKey}`;
+
   // Check if this key has been used before
-  IdempotencyKey.findOne({ key: idempotencyKey })
+  IdempotencyKey.findOne({ key: cacheKey })
     .then((existing) => {
       if (existing) {
         // Return cached response
@@ -47,7 +65,7 @@ export function idempotencyMiddleware(req, res, next) {
       // Override json to capture response
       res.json = function(data) {
         const cachedResponse = {
-          key: idempotencyKey,
+          key: cacheKey,
           endpoint: req.path,
           method: req.method,
           params: req.params,
@@ -66,7 +84,7 @@ export function idempotencyMiddleware(req, res, next) {
       // Override send to capture response
       res.send = function(data) {
         const cachedResponse = {
-          key: idempotencyKey,
+          key: cacheKey,
           endpoint: req.path,
           method: req.method,
           params: req.params,
