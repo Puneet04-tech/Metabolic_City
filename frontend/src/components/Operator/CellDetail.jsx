@@ -7,7 +7,7 @@ import Skeleton from '../ui/Skeleton/Skeleton';
 import { Dialog, DialogContent } from '../ui/Dialog/Dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/Tooltip/Tooltip';
 import { CAUTION_THRESHOLD, cellBandFor, cellScore, getCellLabel } from '../../lib/cells/index.js';
-import { incidentStatusLabel, priorityLabel } from '../../lib/taskStatus.js';
+import { incidentStatusLabel, incidentStatusSeverity, priorityLabel } from '../../lib/taskStatus.js';
 import { useState } from 'react';
 import styles from './CellDetail.module.css';
 
@@ -38,16 +38,16 @@ const DEGRADATION_LABELS = {
   SPARSE_CLIMATE: 'Only a few weather readings',
 };
 
-const INCIDENT_SEVERITY = {
-  DETECTED: 'caution',
-  APPROVED: 'caution',
-  OVERRIDDEN: 'normal',
-  DISPATCHED: 'caution',
-  ACKNOWLEDGED: 'info',
-  ARRIVED: 'info',
-  RESOLVED: 'normal',
-  ESCALATED: 'critical',
+/** The event count field that backs each source. */
+const SOURCE_COUNT_FIELDS = {
+  WEATHER_API: 'weatherEventsCount',
+  TRAFFIC_API: 'trafficEventsCount',
+  GTFS_TRANSIT: 'transitEventsCount',
+  CITIZEN_311: 'citizenEventsCount',
+  GIS_STATIC: 'gisEventsCount',
 };
+
+const sourceCount = (stats, source) => stats[SOURCE_COUNT_FIELDS[source] || 'eventCount'];
 
 const formatIncidentTime = (value) =>
   new Date(value).toLocaleString(undefined, {
@@ -77,7 +77,7 @@ function IncidentLifecycle({ incident, loading, loaded }) {
         <>
           <div className={styles.incidentStatus}>
             <SeverityBadge
-              severity={INCIDENT_SEVERITY[incident.status] || 'caution'}
+              severity={incidentStatusSeverity(incident.status)}
               label={incidentStatusLabel(incident.status)}
             />
             {Number.isFinite(Number(incident.riskScore)) ? (
@@ -131,18 +131,7 @@ function ProvenancePanel({ cell }) {
       {sources.length ? (
         <ul className={styles.sources}>
           {sources.map((source) => {
-            const count =
-              source === 'WEATHER_API'
-                ? stats.weatherEventsCount
-                : source === 'TRAFFIC_API'
-                  ? stats.trafficEventsCount
-                  : source === 'GTFS_TRANSIT'
-                    ? stats.transitEventsCount
-                    : source === 'CITIZEN_311'
-                      ? stats.citizenEventsCount
-                      : source === 'GIS_STATIC'
-                        ? stats.gisEventsCount
-                        : stats.eventCount;
+            const count = sourceCount(stats, source);
             const meta = SOURCE_LABELS[source] || { label: source, hint: '' };
             return (
               <li key={source} className={styles.source}>

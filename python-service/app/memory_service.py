@@ -8,28 +8,9 @@ from typing import Any
 
 import h3
 
+from .common import to_datetime as _dt, to_float as _number
 from .db import db, json_safe
 from .h3_service import cell_document, now_iso, risk_level
-
-
-def _number(value: Any, default: float = 0.0) -> float:
-    try:
-        parsed = float(value)
-        return parsed if parsed == parsed else default
-    except (TypeError, ValueError):
-        return default
-
-
-def _dt(value: Any) -> datetime | None:
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    if isinstance(value, str):
-        try:
-            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-        except ValueError:
-            return None
-    return None
 
 
 def _history_for(cell: dict[str, Any]) -> list[dict[str, Any]]:

@@ -9,6 +9,7 @@ import Notice from '../components/ui/Notice/Notice';
 import Select from '../components/ui/Select/Select';
 import Textarea from '../components/ui/Textarea/Textarea';
 import { apiRequest } from '../api.js';
+import { useOnlineStatus } from '../lib/useOnlineStatus.js';
 import styles from './CitizenReport.module.css';
 
 // These values are the TelemetryEvent category enum: the API rejects anything
@@ -69,7 +70,7 @@ export default function CitizenReport() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
-  const [offline, setOffline] = useState(() => (typeof navigator === 'undefined' ? false : !navigator.onLine));
+  const offline = !useOnlineStatus();
 
   useEffect(() => {
     const data = searchParams.get('data');
@@ -105,17 +106,6 @@ export default function CitizenReport() {
       { enableHighAccuracy: false, timeout: 10000 }
     );
   };
-
-  useEffect(() => {
-    const goOnline = () => setOffline(false);
-    const goOffline = () => setOffline(true);
-    window.addEventListener('online', goOnline);
-    window.addEventListener('offline', goOffline);
-    return () => {
-      window.removeEventListener('online', goOnline);
-      window.removeEventListener('offline', goOffline);
-    };
-  }, []);
 
   const handleSubmit = async (event) => {
     event.preventDefault();

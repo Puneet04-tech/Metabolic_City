@@ -4,11 +4,12 @@ import logging
 import queue
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any
 
 from bson import ObjectId
 
+from .common import iso_or_none as _iso, utcnow as _utcnow, utcnow_naive as _utcnow_naive
 from .config import settings
 from .db import db
 from .memory_service import build_memory
@@ -17,19 +18,6 @@ from .rag_service import delete_incident_knowledge, upsert_incident_knowledge
 logger = logging.getLogger("metabolic.intelligence.realtime")
 
 WATCHED_COLLECTIONS = ("spatialcells", "incidents", "alerts")
-
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _utcnow_naive() -> datetime:
-    """Mongo is opened tz_aware=False, so compare against naive UTC values."""
-    return _utcnow().replace(tzinfo=None)
-
-
-def _iso(value: datetime | None) -> str | None:
-    return value.isoformat() if value else None
 
 
 class RealtimeSync:

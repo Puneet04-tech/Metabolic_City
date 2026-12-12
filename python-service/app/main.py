@@ -19,6 +19,14 @@ from .realtime import realtime_status, start_realtime, stop_realtime
 from .signals import active_alerts, evidence_summary
 
 
+def require_cell(h3_index: str) -> dict[str, Any]:
+    """The stored cell, or a 404 with a message the gateway can pass on."""
+    cell = cell_document(h3_index)
+    if not cell:
+        raise HTTPException(status_code=404, detail="Cell not found")
+    return cell
+
+
 app = FastAPI(
     title="Metabolic City H3 Spatiotemporal Intelligence",
     version=settings.version,
@@ -209,15 +217,13 @@ def cell_memory(h3_index: str, refresh: bool = True) -> dict[str, Any]:
 
 @app.get("/v1/cells/{h3_index}/multi-resolution")
 def cell_multi_resolution(h3_index: str) -> dict[str, Any]:
-    if not cell_document(h3_index):
-        raise HTTPException(status_code=404, detail="Cell not found")
+    require_cell(h3_index)
     return multi_resolution(h3_index)
 
 
 @app.get("/v1/cells/{h3_index}/graph")
 def cell_graph(h3_index: str, rings: int = Query(2, ge=1, le=4)) -> dict[str, Any]:
-    if not cell_document(h3_index):
-        raise HTTPException(status_code=404, detail="Cell not found")
+    require_cell(h3_index)
     return graph_analysis(h3_index, rings=rings)
 
 
@@ -227,16 +233,13 @@ def cell_retrieve(
     q: str | None = Query(None, max_length=500),
     k: int = Query(6, ge=1, le=12),
 ) -> dict[str, Any]:
-    if not cell_document(h3_index):
-        raise HTTPException(status_code=404, detail="Cell not found")
+    require_cell(h3_index)
     return retrieve(h3_index, query=q, k=k)
 
 
 @app.get("/v1/cells/{h3_index}/intelligence")
 def cell_intelligence(h3_index: str) -> dict[str, Any]:
-    cell = cell_document(h3_index)
-    if not cell:
-        raise HTTPException(status_code=404, detail="Cell not found")
+    cell = require_cell(h3_index)
     memory = build_memory(h3_index)
     context = cell.get("context") or {}
     alerts = active_alerts(h3_index)

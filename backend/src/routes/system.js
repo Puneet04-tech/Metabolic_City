@@ -6,7 +6,7 @@ import { getAlertSummary } from '../services/alertService.js';
 import { getForecastAccuracy } from '../services/forecastAudit.js';
 import { getConnectionStats } from '../services/streamManager.js';
 import { streamClientCount } from '../engine/stream.js';
-import { getCityCodeVariants } from '../services/cityConfig.js';
+import { cityCodesFor, isAdmin } from '../utils/cityScope.js';
 
 const router = express.Router();
 
@@ -20,10 +20,7 @@ router.get('/sources', protect, authorize('operator', 'admin'), async (req, res,
 
 router.get('/status', protect, authorize('operator', 'admin'), async (req, res, next) => {
   try {
-    const cityCodes =
-      req.user.role === 'admin' || req.user.role === 'administrator' || !req.user.cityCode
-        ? null
-        : getCityCodeVariants(req.user.cityCode);
+    const cityCodes = cityCodesFor(req.user);
 
     const [sources, alerts, queue] = await Promise.all([
       getSourceHealth(),
@@ -55,10 +52,7 @@ router.get('/forecast-accuracy', protect, authorize('operator', 'admin'), async 
     // An operator may only read their own municipality's forecast record; the
     // query string is a request, not an authorisation.
     const requestedCity = req.query.cityCode ? String(req.query.cityCode).slice(0, 50) : null;
-    const cityCode =
-      req.user.role === 'admin' || req.user.role === 'administrator'
-        ? requestedCity
-        : req.user.cityCode || requestedCity;
+    const cityCode = isAdmin(req.user) ? requestedCity : req.user.cityCode || requestedCity;
     return res.json(await getForecastAccuracy({ hours, cityCode }));
   } catch (error) {
     return next(error);

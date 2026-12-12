@@ -4,9 +4,8 @@ import { AuditLog } from '../models/AuditLog.js';
 import { Incident } from '../models/Incident.js';
 import { SpatialCell } from '../models/SpatialCell.js';
 import { TelemetryEvent } from '../models/TelemetryEvent.js';
-import { User } from '../models/User.js';
 import { getRiskThreshold } from '../engine/risk.js';
-import { getCityCodeVariants } from '../services/cityConfig.js';
+import { cityScope, auditScope } from '../utils/cityScope.js';
 
 const router = express.Router();
 
@@ -29,27 +28,6 @@ function msToReadable(ms) {
   if (ms < 60000) return `${(ms / 1000).toFixed(0)}s`;
   if (ms < 3600000) return `${(ms / 60000).toFixed(1)}m`;
   return `${(ms / 3600000).toFixed(2)}h`;
-}
-
-/** Municipal operators read their own city; admins keep the cross-city view. */
-function cityScope(user) {
-  if (!user?.cityCode) return {};
-  if (user.role === 'admin' || user.role === 'administrator') return {};
-  return { cityCode: { $in: getCityCodeVariants(user.cityCode) } };
-}
-
-async function auditScope(user) {
-  if (!user?.cityCode) return {};
-  if (user.role === 'admin' || user.role === 'administrator') return {};
-  const cityUsers = await User.find({
-    cityCode: { $in: getCityCodeVariants(user.cityCode) },
-  });
-  return {
-    $or: [
-      { actorId: { $in: cityUsers.map((account) => account._id) } },
-      { actorId: null, entityType: { $nin: ['incident', 'alert'] } },
-    ],
-  };
 }
 
 function velocityMetrics(incidents) {
@@ -78,20 +56,32 @@ function velocityMetrics(incidents) {
   const closed = incidents.filter((i) => i.resolvedAt);
   const total = incidents.length;
 
+  // Each stage reports its millisecond value and the readable form of the same
+  // number, so the average is computed once per stage.
+  const stage = (values) => {
+    const ms = averageMs(values);
+    return { ms, readable: msToReadable(ms) };
+  };
+  const detection = stage(detectionToApproval);
+  const resolution = stage(approvalToResolution);
+  const dispatch = stage(dispatchToAck);
+  const arrival = stage(ackToArrival);
+  const close = stage(arrivalToResolution);
+
   return {
     totalIncidents: total,
     resolved: closed.length,
     resolutionRate: total ? Math.round((closed.length / total) * 100) : 0,
-    avgDetectionToApprovalMs: averageMs(detectionToApproval),
-    avgDetectionToApproval: msToReadable(averageMs(detectionToApproval)),
-    avgApprovalToResolutionMs: averageMs(approvalToResolution),
-    avgApprovalToResolution: msToReadable(averageMs(approvalToResolution)),
-    avgDispatchToAckMs: averageMs(dispatchToAck),
-    avgDispatchToAck: msToReadable(averageMs(dispatchToAck)),
-    avgAckToArrivalMs: averageMs(ackToArrival),
-    avgAckToArrival: msToReadable(averageMs(ackToArrival)),
-    avgArrivalToResolutionMs: averageMs(arrivalToResolution),
-    avgArrivalToResolution: msToReadable(averageMs(arrivalToResolution)),
+    avgDetectionToApprovalMs: detection.ms,
+    avgDetectionToApproval: detection.readable,
+    avgApprovalToResolutionMs: resolution.ms,
+    avgApprovalToResolution: resolution.readable,
+    avgDispatchToAckMs: dispatch.ms,
+    avgDispatchToAck: dispatch.readable,
+    avgAckToArrivalMs: arrival.ms,
+    avgAckToArrival: arrival.readable,
+    avgArrivalToResolutionMs: close.ms,
+    avgArrivalToResolution: close.readable,
   };
 }
 

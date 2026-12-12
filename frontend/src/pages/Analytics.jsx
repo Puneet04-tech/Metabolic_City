@@ -18,10 +18,16 @@ import Select from '../components/ui/Select/Select';
 import SeverityBadge from '../components/ui/SeverityBadge/SeverityBadge';
 import Skeleton from '../components/ui/Skeleton/Skeleton';
 import StatBlock from '../components/ui/StatBlock/StatBlock';
-import { apiRequest, clearSession, getStoredUser } from '../api.js';
+import { apiRequest, getStoredUser } from '../api.js';
 import { downloadCsv } from '../lib/csv.js';
 import { getNavItems } from '../lib/routes.js';
-import { incidentStatusLabel } from '../lib/taskStatus.js';
+import { useSignOut } from '../lib/useSignOut.js';
+import {
+  INCIDENT_STATUS_LABELS,
+  INCIDENT_STATUS_ORDER,
+  incidentStatusLabel,
+  incidentStatusSeverity,
+} from '../lib/taskStatus.js';
 import styles from './Analytics.module.css';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -37,14 +43,7 @@ const defaultRange = () => {
 
 const STATUSES = [
   { value: 'all', label: 'All statuses' },
-  { value: 'DETECTED', label: 'Detected' },
-  { value: 'APPROVED', label: 'Approved' },
-  { value: 'DISPATCHED', label: 'Dispatched' },
-  { value: 'ACKNOWLEDGED', label: 'Accepted' },
-  { value: 'ARRIVED', label: 'On site' },
-  { value: 'ESCALATED', label: 'Escalated' },
-  { value: 'RESOLVED', label: 'Resolved' },
-  { value: 'OVERRIDDEN', label: 'Overridden' },
+  ...INCIDENT_STATUS_ORDER.map((status) => ({ value: status, label: INCIDENT_STATUS_LABELS[status] })),
 ];
 
 const inRange = (value, from, to) => {
@@ -224,15 +223,7 @@ export default function Analytics() {
     ]);
   }, [auditLogs]);
 
-  const handleSignOut = useCallback(async () => {
-    try {
-      await apiRequest('/auth/logout', { method: 'POST' });
-    } catch {
-      /* the local session is cleared either way */
-    }
-    clearSession();
-    window.location.assign('/');
-  }, []);
+  const handleSignOut = useSignOut();
 
   const incidentColumns = [
     { key: 'h3Index', header: 'Cell' },
@@ -241,7 +232,7 @@ export default function Analytics() {
       header: 'Status',
       render: (row) => (
         <SeverityBadge
-          severity={row.status === 'RESOLVED' ? 'normal' : row.status === 'ARRIVED' ? 'info' : 'caution'}
+          severity={incidentStatusSeverity(row.status)}
           label={incidentStatusLabel(row.status)}
         />
       ),

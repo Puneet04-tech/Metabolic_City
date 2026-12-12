@@ -19,8 +19,35 @@ export const INCIDENT_STATUS_LABELS = {
   ESCALATED: 'Escalated',
 };
 
+/** The lifecycle order the operator console, analytics and pipeline chart use. */
+export const INCIDENT_STATUS_ORDER = [
+  'DETECTED',
+  'APPROVED',
+  'DISPATCHED',
+  'ACKNOWLEDGED',
+  'ARRIVED',
+  'ESCALATED',
+  'RESOLVED',
+  'OVERRIDDEN',
+];
+
 export const incidentStatusLabel = (status) =>
   INCIDENT_STATUS_LABELS[String(status || '').toUpperCase()] ?? 'Other';
+
+/** The badge severity for an incident status; every screen reads this one map. */
+const STATUS_SEVERITY = {
+  DETECTED: 'caution',
+  APPROVED: 'caution',
+  OVERRIDDEN: 'normal',
+  DISPATCHED: 'caution',
+  ACKNOWLEDGED: 'info',
+  ARRIVED: 'info',
+  RESOLVED: 'normal',
+  ESCALATED: 'critical',
+};
+
+export const incidentStatusSeverity = (status) =>
+  STATUS_SEVERITY[String(status || '').toUpperCase()] ?? 'caution';
 
 export const TASK_STEPS = [
   { key: 'assigned', label: 'Assigned', status: 'APPROVED' },

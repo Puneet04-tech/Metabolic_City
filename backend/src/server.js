@@ -259,12 +259,8 @@ if (existsSync(frontendDist)) {
 }
 
 // PRINCIPLE: Usability - Error Handling
-// 404 for unknown API routes.
-app.use('/api', (req, res) => {
-  res.status(404).json({ message: 'Not found' });
-});
-
-// 404 for everything else (missing asset, unknown non-API path).
+// One 404 answers every unknown route: an API path, a missing asset, or an
+// unknown non-API path.
 app.use((req, res) => {
   res.status(404).json({ message: 'Not found' });
 });
@@ -300,7 +296,7 @@ const shutdown = async (signal) => {
   stopScheduledPipeline();
   await closeStreamServer();
   if (server) {
-    await new Promise((resolve) => server.close((err) => (err ? resolve() : resolve())));
+    await new Promise((resolve) => server.close(() => resolve()));
   }
   await mongoose.connection.close(false);
   console.log('[server] Graceful shutdown complete.');

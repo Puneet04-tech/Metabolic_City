@@ -1,6 +1,7 @@
 import express from 'express';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { body, query, validationResult } from 'express-validator';
+import { body, query } from 'express-validator';
+import { validationMessage } from '../middleware/validate.js';
 import { protect, authorize } from '../middleware/auth.js';
 import { normalizeCityCode } from '../services/cityConfig.js';
 import { DeadLetterMessage } from '../models/DeadLetterMessage.js';
@@ -168,15 +169,15 @@ const coordValidators = [
 
 // POST /api/v1/telemetry/transit
 router.post('/transit', protect, authorize('operator', 'admin'), coordValidators, (req, res) => {
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) return res.status(422).json({ accepted: false, message: errors.array()[0].msg });
+  const message = validationMessage(req);
+  if (message) return res.status(422).json({ accepted: false, message });
   return handleIngest('GTFS_TRANSIT', req.body || {}, res);
 });
 
 // POST /api/v1/telemetry/weather
 router.post('/weather', protect, authorize('operator', 'admin'), coordValidators, (req, res) => {
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) return res.status(422).json({ accepted: false, message: errors.array()[0].msg });
+  const message = validationMessage(req);
+  if (message) return res.status(422).json({ accepted: false, message });
   return handleIngest('WEATHER_API', req.body || {}, res);
 });
 
@@ -193,8 +194,8 @@ function citizenSenderId(req) {
 
 // POST /api/v1/telemetry/citizen
 router.post('/citizen', citizenLimiter, coordValidators, (req, res) => {
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) return res.status(422).json({ accepted: false, message: errors.array()[0].msg });
+  const message = validationMessage(req);
+  if (message) return res.status(422).json({ accepted: false, message });
 
   // Reporter identity is assigned by the server. When the client chose it, one
   // person could send two reports that look like two independent witnesses and

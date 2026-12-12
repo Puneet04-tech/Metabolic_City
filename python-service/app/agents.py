@@ -8,32 +8,13 @@ from typing import Any, TypedDict
 from langgraph.graph import END, StateGraph
 
 from .backend_client import dispatch as backend_dispatch, escalate as backend_escalate
+from .common import CITY_FAMILIES, canonical_city, to_datetime as _dt, to_float as _number
 from .config import settings
 from .db import db, json_safe
 from .h3_service import cell_document, graph_analysis, now_iso, risk_level
 from .memory_service import build_memory
 from .rag_service import build_brief, retrieve
 from .signals import signal as live_signal
-
-
-def _number(value: Any, default: float = 0.0) -> float:
-    try:
-        parsed = float(value)
-        return parsed if parsed == parsed else default
-    except (TypeError, ValueError):
-        return default
-
-
-def _dt(value: Any) -> datetime | None:
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    if isinstance(value, str):
-        try:
-            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-        except ValueError:
-            return None
-    return None
 
 
 class IncidentState(TypedDict, total=False):
@@ -221,23 +202,13 @@ def context_retrieval(state: IncidentState) -> IncidentState:
     }
 
 
-CITY_ALIASES = {
-    "CITY-MP-BPL": ["CITY-MP-BPL", "CITY-IND-BPL8"],
-    "CITY-MP-IDR": ["CITY-MP-IDR", "CITY-IND-INR6"],
-    "CITY-MP-SHR": ["CITY-MP-SHR", "CITY-IND-SHR4"],
-    "CITY-MP-AST": ["CITY-MP-AST", "CITY-IND-AST4"],
-}
-
-
 def _city_variants(city: str | None) -> list[str]:
+    """Every code that names this municipality, the canonical one first."""
     if not city:
         return []
-    if city in CITY_ALIASES:
-        return CITY_ALIASES[city]
-    for canonical, variants in CITY_ALIASES.items():
-        if city in variants:
-            return [canonical, *variants]
-    return [city]
+    canonical = canonical_city(city)
+    family = CITY_FAMILIES.get(canonical)
+    return [canonical, *family] if family else [city]
 
 
 def _playbook_resources(

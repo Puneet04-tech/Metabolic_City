@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from .common import to_float as _number, utcnow_naive as _utcnow
 from .config import settings
 from .db import db
 
@@ -18,19 +19,6 @@ FIELDS = {
     "category": 1,
     "lastSeenAt": 1,
 }
-
-
-def _number(value: Any, default: float = 0.0) -> float:
-    try:
-        parsed = float(value)
-        return parsed if parsed == parsed else default
-    except (TypeError, ValueError):
-        return default
-
-
-def _utcnow() -> datetime:
-    """Naive UTC, matching the tz_aware=False Mongo client."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def _alert_since() -> datetime:

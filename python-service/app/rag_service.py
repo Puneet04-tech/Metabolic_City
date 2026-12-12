@@ -4,6 +4,7 @@ import hashlib
 import logging
 import math
 import re
+from collections import Counter
 from datetime import datetime, timezone
 from typing import Any
 
@@ -11,6 +12,7 @@ import h3
 import httpx
 import numpy as np
 
+from .common import canonical_city, to_datetime
 from .config import settings
 from .db import db, json_safe
 
@@ -18,6 +20,33 @@ from .db import db, json_safe
 logger = logging.getLogger("metabolic.intelligence.rag")
 DIMENSIONS = 384
 TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+# Words that say nothing about the hazard, so they carry no weight when the
+# query is matched against the corpus.
+STOPWORDS = frozenset(
+    """
+    a an the and or but if then than that this these those for with without from
+    into over under near within about above below per all any may can just only
+    also its it is are was were be been has have had do does did not no of on in
+    to by at as we you they their our your his her there here which who whom
+    """.split()
+)
+
+# How much each signal moves a document up the list. Every value is a share of
+# one whole score, so a change to one weight does not silently rescale the rest.
+WEIGHTS = {
+    "semantic": 0.40,  # vector similarity: does the wording match
+    "lexical": 0.15,   # rare-word overlap: does it name the same things
+    "spatial": 0.20,   # how close the document's cell is to the query cell
+    "temporal": 0.09,  # same season and hour of day
+    "recency": 0.06,   # how old the incident is
+    "city": 0.05,      # same municipality
+    "outcome": 0.05,   # did the past response resolve the incident
+}
+
+# Evidence below this score is not shown, because a weak match presented as
+# evidence is worse than no match at all.
+MIN_SCORE = 0.35
 
 
 MUNICIPAL_SOPS = [
@@ -168,14 +197,18 @@ def cloudflare_embedding(text: str) -> list[float]:
     return [round(value, 6) for value in vector]
 
 
-def embedding(text: str) -> list[float]:
+def embedding_with_provider(text: str) -> tuple[list[float], str]:
+    """The vector, and the provider that actually produced it.
+
+    A provider outage must not take retrieval down, so the local hashed vector
+    is the fallback. Returning the provider keeps every stored document honest
+    about which model its vector came from, and lets the query report the same.
+    """
     provider = settings.embedding_provider_name
     if provider == "cloudflare-workers-ai":
         try:
-            return cloudflare_embedding(text)
+            return cloudflare_embedding(text), provider
         except Exception as error:
-            # An outage must not take retrieval down; keep the 384-dimension
-            # local vector so the query remains comparable.
             logger.warning("Cloudflare embedding failed (%s); using local hashed vector.", type(error).__name__)
     if provider == "openai":
         try:
@@ -186,18 +219,26 @@ def embedding(text: str) -> list[float]:
                 timeout=15,
             )
             response.raise_for_status()
-            return response.json()["data"][0]["embedding"]
+            return response.json()["data"][0]["embedding"], provider
         except Exception as error:
             logger.warning("OpenAI embedding failed (%s); using local hashed vector.", type(error).__name__)
-    return local_embedding(text)
+    return local_embedding(text), "local-hashed"
+
+
+def embedding(text: str) -> list[float]:
+    return embedding_with_provider(text)[0]
 
 
 def _cosine(left: list[float], right: list[float]) -> float:
     if not left or not right:
         return 0.0
-    size = min(len(left), len(right))
-    a = np.asarray(left[:size], dtype=np.float32)
-    b = np.asarray(right[:size], dtype=np.float32)
+    # Vectors from two different models are not comparable. Truncating the
+    # longer one would return a number that looks like a similarity, so refuse
+    # the comparison instead.
+    if len(left) != len(right):
+        return 0.0
+    a = np.asarray(left, dtype=np.float32)
+    b = np.asarray(right, dtype=np.float32)
     denominator = float(np.linalg.norm(a) * np.linalg.norm(b))
     return float(np.dot(a, b) / denominator) if denominator else 0.0
 
@@ -262,25 +303,53 @@ def _sop_document(sop: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _persist_document(document: dict[str, Any]) -> str:
-    vector = embedding(f"{document.get('title', '')}\n{document.get('text', '')}")
-    document["embedding"] = vector
-    document["embeddingProvider"] = settings.embedding_provider_name
-    document["embeddingDimensions"] = len(vector)
+def _text_hash(text: str) -> str:
+    return hashlib.blake2b(text.encode("utf-8"), digest_size=16).hexdigest()
+
+
+def _persist_document(document: dict[str, Any], force: bool = False) -> tuple[str, bool]:
+    """Store one document and its vector; return (docId, embedded_now).
+
+    A rebuild re-embeds only the documents whose text or model changed.
+    Calling the provider for every document on every start burns the free
+    quota, and a quota failure mid-rebuild leaves the corpus half updated.
+    """
+    text = f"{document.get('title', '')}\n{document.get('text', '')}"
+    digest = _text_hash(text)
+    stored = db().knowledge_documents.find_one(
+        {"docId": document["docId"]},
+        {"textHash": 1, "embeddingProvider": 1},
+    )
+    unchanged = (
+        not force
+        and bool(stored)
+        and stored.get("textHash") == digest
+        and stored.get("embeddingProvider") == settings.embedding_provider_name
+    )
+    document["textHash"] = digest
     document["updatedAt"] = datetime.now(timezone.utc)
+    if unchanged:
+        # The text and the model both match, so the stored vector still fits.
+        db().knowledge_documents.update_one({"docId": document["docId"]}, {"$set": document})
+        return document["docId"], False
+
+    vector, provider = embedding_with_provider(text)
+    document["embedding"] = vector
+    document["embeddingProvider"] = provider
+    document["embeddingDimensions"] = len(vector)
     db().knowledge_documents.update_one(
         {"docId": document["docId"]},
         {"$set": document, "$setOnInsert": {"createdAt": datetime.now(timezone.utc)}},
         upsert=True,
     )
-    return document["docId"]
+    return document["docId"], True
 
 
 def upsert_incident_knowledge(incident: dict[str, Any]) -> str | None:
     """Refresh one retrieval document without rebuilding the whole corpus."""
     if not incident or not incident.get("_id"):
         return None
-    return _persist_document(_incident_document(incident))
+    return _persist_document(_incident_document(incident))[0]
 
 
 def delete_incident_knowledge(incident_id: Any) -> int:
@@ -290,15 +359,18 @@ def delete_incident_knowledge(incident_id: Any) -> int:
     return int(result.deleted_count)
 
 
-def rebuild_knowledge() -> dict[str, Any]:
+def rebuild_knowledge(force: bool = False) -> dict[str, Any]:
+    """Rebuild the corpus, re-embedding only what changed unless forced."""
     documents: list[dict[str, Any]] = []
     for incident in db().incidents.find({}).limit(1000):
         documents.append(_incident_document(incident))
     for sop in MUNICIPAL_SOPS:
         documents.append(_sop_document(sop))
 
+    embedded = 0
     for document in documents:
-        _persist_document(document)
+        _, embedded_now = _persist_document(document, force=force)
+        embedded += 1 if embedded_now else 0
 
     # Remove stale incident documents that no longer exist.
     current_ids = [document["docId"] for document in documents]
@@ -307,6 +379,8 @@ def rebuild_knowledge() -> dict[str, Any]:
         "documents": len(documents),
         "incidents": sum(1 for document in documents if document["sourceType"] == "historical_incident"),
         "sops": sum(1 for document in documents if document["sourceType"] == "municipal_playbook"),
+        "embedded": embedded,
+        "reused": len(documents) - embedded,
         "embeddingProvider": settings.embedding_provider_name,
         "isOfficialSop": False,
     }
@@ -348,28 +422,165 @@ def _temporal_score(document: dict[str, Any]) -> float:
     return min(1.0, score)
 
 
-def retrieve(h3_index: str, query: str | None = None, k: int = 6) -> dict[str, Any]:
+def _unigrams(text: str) -> set[str]:
+    """The content words of a text, without stopwords."""
+    return {token for token in TOKEN_RE.findall((text or "").lower()) if token not in STOPWORDS}
+
+
+def _idf(documents: list[dict[str, Any]]) -> dict[str, float]:
+    """How rare each word is across the corpus.
+
+    A word that appears in every document says nothing about which document is
+    relevant, so it earns a low weight. A word in two documents is a signal.
+    """
+    frequency: Counter[str] = Counter()
+    for document in documents:
+        frequency.update(_unigrams(document.get("title")) | _unigrams(document.get("text")))
+    total = max(1, len(documents))
+    return {term: math.log(1 + total / (1 + count)) for term, count in frequency.items()}
+
+
+def _lexical_score(
+    query_terms: set[str], document_terms: set[str], idf: dict[str, float]
+) -> float:
+    """The share of the query's rare words that the document contains."""
+    if not query_terms or not document_terms:
+        return 0.0
+    total = sum(idf.get(term, 0.0) for term in query_terms) or float(len(query_terms))
+    matched = sum(idf.get(term, 0.0) for term in query_terms & document_terms)
+    return min(1.0, matched / total)
+
+
+def _city_score(query_city: str | None, document_city: str | None) -> float:
+    """Same municipality scores highest; another one is still usable evidence."""
+    if not query_city or not document_city:
+        return 0.5
+    return 1.0 if canonical_city(query_city) == canonical_city(document_city) else 0.2
+
+
+def _recency_score(document: dict[str, Any]) -> float:
+    """Older incidents are weaker evidence for what to do now."""
+    detected = to_datetime((document.get("metadata") or {}).get("detectedAt"))
+    if not detected:
+        return 0.5
+    age_days = (datetime.now(timezone.utc) - detected).days
+    if age_days <= 90:
+        return 1.0
+    if age_days <= 365:
+        return 0.7
+    if age_days <= 730:
+        return 0.4
+    return 0.2
+
+
+def _snippet(text: str, query_terms: set[str], width: int = 280) -> str:
+    """The part of the text that holds the query words, not just its start."""
+    body = (text or "").strip()
+    if len(body) <= width:
+        return body
+    lowered = body.lower()
+    position = -1
+    for term in sorted(query_terms, key=len, reverse=True):
+        found = lowered.find(term)
+        if found != -1:
+            position = found
+            break
+    if position == -1:
+        return body[:width] + "…"
+    start = max(0, position - 80)
+    end = min(len(body), start + width)
+    return ("…" if start else "") + body[start:end].strip() + ("…" if end < len(body) else "")
+
+
+def _diversify(scored: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """Keep the best evidence, not six copies of one incident.
+
+    Two documents from the same cell are allowed, because one place can flood
+    in two different ways. A third adds nothing the first two did not say.
+    """
+    selected: list[dict[str, Any]] = []
+    per_cell: dict[str, int] = {}
+    for item in scored:
+        cell = item.get("h3Index")
+        if cell and per_cell.get(cell, 0) >= 2:
+            continue
+        selected.append(item)
+        if cell:
+            per_cell[cell] = per_cell.get(cell, 0) + 1
+        if len(selected) >= limit:
+            break
+    return selected
+
+
+def retrieve(
+    h3_index: str,
+    query: str | None = None,
+    k: int = 6,
+    *,
+    city_code: str | None = None,
+    min_score: float = MIN_SCORE,
+) -> dict[str, Any]:
+    """The evidence for one cell, ranked on seven signals, then diversified.
+
+    Each signal answers a different question: does the wording match (vector),
+    does it name the same things (lexical), is it near this cell (spatial), is
+    it the same season and hour (temporal), is it current (recency), is it in
+    this municipality (city), and did that response work (outcome).
+    """
     if db().knowledge_documents.count_documents({}) == 0:
         rebuild_knowledge()
+    if city_code is None:
+        cell = db().spatialcells.find_one({"h3Index": h3_index}, {"cityCode": 1})
+        city_code = (cell or {}).get("cityCode")
+
     query_text = query or f"municipal risk incident in cell {h3_index}"
-    query_vector = embedding(query_text)
+    query_vector, query_provider = embedding_with_provider(query_text)
+    query_terms = _unigrams(query_text)
     documents = list(db().knowledge_documents.find({}).limit(1000))
+    idf = _idf(documents)
+
     scored = []
+    excluded = 0
+    mismatched = 0
     for document in documents:
-        semantic = max(0.0, _cosine(query_vector, document.get("embedding") or []))
+        stored = document.get("embedding") or []
+        # A vector of another size cannot be compared at all: skip it and say
+        # so, instead of silently returning a number that means nothing.
+        if stored and len(stored) != len(query_vector):
+            excluded += 1
+            continue
+        document_terms = _unigrams(document.get("text")) | _unigrams(document.get("title"))
+        # Two 384-dimension vectors from two different models are still not
+        # comparable. Keep the document on its other six signals, drop the
+        # semantic one, and let the caller see that a rebuild is due.
+        different_model = bool(stored) and bool(document.get("embeddingProvider")) and (
+            document.get("embeddingProvider") != query_provider
+        )
+        if different_model:
+            mismatched += 1
+        semantic = 0.0 if different_model else max(0.0, _cosine(query_vector, stored))
+        lexical = _lexical_score(query_terms, document_terms, idf)
         spatial = _spatial_score(h3_index, document.get("h3Index"))
         temporal = _temporal_score(document)
+        recency = _recency_score(document)
+        city = _city_score(city_code, document.get("cityCode"))
         outcome = 1.0 if document.get("success") else 0.55 if document.get("success") is False else 0.5
-        # Semantic similarity dominates, but an incident in the same cell and
-        # season can outrank a marginally closer wording elsewhere.
-        score = semantic * 0.5 + spatial * 0.25 + temporal * 0.15 + outcome * 0.1
+        score = (
+            semantic * WEIGHTS["semantic"]
+            + lexical * WEIGHTS["lexical"]
+            + spatial * WEIGHTS["spatial"]
+            + temporal * WEIGHTS["temporal"]
+            + recency * WEIGHTS["recency"]
+            + city * WEIGHTS["city"]
+            + outcome * WEIGHTS["outcome"]
+        )
         scored.append(
             {
                 "docId": document.get("docId"),
                 "sourceType": document.get("sourceType"),
                 "title": document.get("title"),
                 "text": document.get("text"),
-                "snippet": (document.get("text") or "")[:260],
+                "snippet": _snippet(document.get("text") or "", query_terms),
                 "h3Index": document.get("h3Index"),
                 "cityCode": document.get("cityCode"),
                 "season": document.get("season"),
@@ -379,21 +590,52 @@ def retrieve(h3_index: str, query: str | None = None, k: int = 6) -> dict[str, A
                 "metadata": document.get("metadata") or {},
                 "score": round(score, 4),
                 "semanticScore": round(semantic, 4),
+                "lexicalScore": round(lexical, 4),
                 "spatialScore": round(spatial, 4),
                 "temporalScore": round(temporal, 4),
+                "recencyScore": round(recency, 4),
+                "cityScore": round(city, 4),
             }
         )
     scored.sort(key=lambda item: item["score"], reverse=True)
-    top = scored[: max(1, min(k, 12))]
+    limit = max(1, min(k, 12))
+    strong = [item for item in scored if item["score"] >= min_score]
+    results = _diversify(strong, limit)
+    weak = False
+    if not results:
+        # Nothing cleared the bar. Show the best few, marked as a weak match,
+        # so the screen can say so instead of showing nothing at all.
+        results = _diversify(scored, min(3, limit))
+        weak = True
+    elif not any(item["sourceType"] == "municipal_playbook" for item in results):
+        # A matching playbook is the part of the evidence an operator can act
+        # on, so keep one when it is close to the best incident. It is read
+        # from every scored document, because a playbook has no cell or city
+        # and so starts below incidents on the spatial signals.
+        playbook = next(
+            (item for item in scored if item["sourceType"] == "municipal_playbook"), None
+        )
+        if playbook and results and playbook["score"] >= 0.5 * results[0]["score"]:
+            results[-1] = playbook
     return {
         "h3Index": h3_index,
         "query": query_text,
+        "cityCode": city_code,
         "season": current_season(),
-        "results": top,
-        "incidents": [item for item in top if item["sourceType"] == "historical_incident"],
-        "sops": [item for item in top if item["sourceType"] == "municipal_playbook"],
-        "method": "hybrid spatial + semantic + temporal retrieval",
-        "embeddingProvider": settings.embedding_provider_name,
+        "results": results,
+        "incidents": [item for item in results if item["sourceType"] == "historical_incident"],
+        "sops": [item for item in results if item["sourceType"] == "municipal_playbook"],
+        "method": (
+            "hybrid retrieval: vector + lexical + spatial + temporal + "
+            "recency + city + outcome, then diversified"
+        ),
+        "weights": WEIGHTS,
+        "minScore": min_score,
+        "weakMatch": weak,
+        "excluded": excluded,
+        "modelMismatch": mismatched,
+        "corpus": len(documents),
+        "embeddingProvider": query_provider,
     }
 
 

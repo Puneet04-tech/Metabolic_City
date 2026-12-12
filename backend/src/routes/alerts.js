@@ -1,8 +1,9 @@
 import express from 'express';
 import mongoose from 'mongoose';
-import { body, query, validationResult } from 'express-validator';
+import { body, query } from 'express-validator';
 import { protect, authorize } from '../middleware/auth.js';
-import { getCityCodeVariants } from '../services/cityConfig.js';
+import { cityCodesFor } from '../utils/cityScope.js';
+import { requireValidInput } from '../middleware/validate.js';
 import {
   acknowledgeAlert,
   getAlertSummary,
@@ -11,12 +12,6 @@ import {
 } from '../services/alertService.js';
 
 const router = express.Router();
-
-function cityScope(req) {
-  if (req.user.role === 'admin' || req.user.role === 'administrator') return null;
-  if (!req.user.cityCode) return null;
-  return getCityCodeVariants(req.user.cityCode);
-}
 
 // GET /api/v1/alerts - Current and recent alert lifecycle records
 router.get(
@@ -33,7 +28,7 @@ router.get(
       const alerts = await listAlerts({
         status: req.query.status,
         h3Index: req.query.h3Index,
-        cityCodes: cityScope(req),
+        cityCodes: cityCodesFor(req.user),
         limit: Number(req.query.limit) || 100,
       });
       return res.json({ count: alerts.length, alerts });
@@ -46,7 +41,7 @@ router.get(
 // GET /api/v1/alerts/summary - Counts by lifecycle state and evidence quality
 router.get('/summary', protect, authorize('operator', 'admin'), async (req, res, next) => {
   try {
-    return res.json(await getAlertSummary(cityScope(req)));
+    return res.json(await getAlertSummary(cityCodesFor(req.user)));
   } catch (error) {
     return next(error);
   }
@@ -76,10 +71,8 @@ router.patch(
   protect,
   authorize('operator', 'admin'),
   [body('note').optional().isString().trim().isLength({ max: 300 })],
+  requireValidInput,
   async (req, res, next) => {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) return res.status(422).json({ message: errors.array()[0].msg });
-
     try {
       if (!mongoose.isValidObjectId(req.params.alertId)) {
         return res.status(422).json({ message: 'Invalid alert ID format.' });

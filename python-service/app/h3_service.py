@@ -6,6 +6,7 @@ from typing import Any, Iterable
 
 import h3
 
+from .common import to_float as _number
 from .db import db, json_safe
 
 
@@ -15,14 +16,6 @@ RESOLUTION_LABELS = {
     6: "Neighbourhood",
     4: "City",
 }
-
-
-def _number(value: Any, default: float = 0.0) -> float:
-    try:
-        parsed = float(value)
-        return parsed if parsed == parsed else default
-    except (TypeError, ValueError):
-        return default
 
 
 def cell_document(h3_index: str) -> dict[str, Any] | None:

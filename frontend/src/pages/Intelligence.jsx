@@ -26,20 +26,12 @@ import Select from '../components/ui/Select/Select';
 import SeverityBadge from '../components/ui/SeverityBadge/SeverityBadge';
 import Skeleton from '../components/ui/Skeleton/Skeleton';
 import StatBlock from '../components/ui/StatBlock/StatBlock';
-import { apiRequest, clearSession, getStoredUser } from '../api.js';
+import { apiRequest, getStoredUser } from '../api.js';
+import { cityName } from '../lib/cities.js';
 import { getNavItems } from '../lib/routes.js';
+import { relativeTime } from '../lib/useRelativeTime.js';
+import { useSignOut } from '../lib/useSignOut.js';
 import styles from './Intelligence.module.css';
-
-const CITY_NAMES = {
-  'CITY-MP-BPL': 'Bhopal',
-  'CITY-MP-SHR': 'Sehore',
-  'CITY-MP-IDR': 'Indore',
-  'CITY-MP-AST': 'Ashta',
-  'CITY-IND-BPL8': 'Bhopal',
-  'CITY-IND-INR6': 'Indore',
-  'CITY-IND-SHR4': 'Sehore',
-  'CITY-IND-AST4': 'Ashta',
-};
 
 const severityFor = (risk) => (Number(risk) >= 7 ? 'critical' : Number(risk) >= 5 ? 'caution' : 'normal');
 
@@ -61,20 +53,8 @@ const SOURCE_LABELS = {
 
 const sourceLabel = (sourceType) => SOURCE_LABELS[sourceType] || sourceType || 'Unknown';
 
-const formatAge = (value) => {
-  if (!value) return 'no data';
-  const ageMs = Date.now() - new Date(value).getTime();
-  if (!Number.isFinite(ageMs)) return 'unknown';
-  const seconds = Math.max(0, Math.round(ageMs / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours}h`;
-  return `${Math.round(hours / 24)}d`;
-};
-
-const ageAgo = (value) => (value ? `${formatAge(value)} ago` : 'no data');
+/** "12s ago", "4 min ago" — the one relative-time format in the product. */
+const ageAgo = (value) => relativeTime(value) || 'no data';
 
 const formatClock = (value) => (value ? new Date(value).toLocaleTimeString() : 'pending');
 
@@ -289,15 +269,7 @@ export default function Intelligence() {
     [query, selectedH3]
   );
 
-  const handleSignOut = useCallback(async () => {
-    try {
-      await apiRequest('/auth/logout', { method: 'POST' });
-    } catch {
-      /* local session is cleared either way */
-    }
-    clearSession();
-    window.location.assign('/');
-  }, []);
+  const handleSignOut = useSignOut();
 
   return (
     <AppShell
@@ -435,7 +407,7 @@ export default function Intelligence() {
           <Select value={selectedH3} onChange={(event) => setSelectedH3(event.target.value)} aria-label="H3 cell">
             {cells.map((cell) => (
               <option key={cell.h3Index} value={cell.h3Index}>
-                {CITY_NAMES[cell.cityCode] || cell.cityCode || 'City'} · {cellLabel(cell)} · {Number(cell.compositeRisk || 0).toFixed(2)}
+                {cityName(cell.cityCode, 'City')} · {cellLabel(cell)} · {Number(cell.compositeRisk || 0).toFixed(2)}
               </option>
             ))}
             {/* A critical hub or a stale cell can be outside the active-cell page,
@@ -444,7 +416,7 @@ export default function Intelligence() {
                 control never displays a different cell than the page. */}
             {selectedH3 && !cells.some((cell) => cell.h3Index === selectedH3) ? (
               <option value={selectedH3}>
-                {CITY_NAMES[data?.cell?.cityCode] || data?.cell?.cityCode || 'City'} ·{' '}
+                {cityName(data?.cell?.cityCode, 'City')} ·{' '}
                 {data?.cell?.h3Index === selectedH3 ? cellLabel(data.cell) : selectedH3} ·{' '}
                 {Number((data?.cell?.h3Index === selectedH3 ? data.cell.compositeRisk : 0) || 0).toFixed(2)}
               </option>
@@ -476,7 +448,7 @@ export default function Intelligence() {
                 <p className={styles.eyebrow}>Selected cell</p>
                 <h2 className={styles.cellTitle}>{cellLabel(data.cell)}</h2>
                 <p className={styles.cellSubtitle}>
-                  {data.cell.h3Index} · {CITY_NAMES[data.cell.cityCode] || data.cell.cityCode || 'Unknown city'}
+                  {data.cell.h3Index} · {cityName(data.cell.cityCode, 'Unknown city')}
                   {data.cell.context?.waterway ? ` · near ${data.cell.context.waterway}` : ''}
                 </p>
               </div>
@@ -646,6 +618,19 @@ export default function Intelligence() {
                   <TriangleAlert size={11} aria-hidden="true" /> playbooks are project templates, not official SOPs
                 </span>
               </p>
+              {retrieval?.weakMatch ? (
+                <p className={styles.retrievalMeta}>
+                  No stored record matched this query well. These are the closest records, not support
+                  for a decision.
+                </p>
+              ) : null}
+              {retrieval?.modelMismatch ? (
+                <p className={styles.retrievalMeta}>
+                  {retrieval.modelMismatch} stored
+                  {retrieval.modelMismatch === 1 ? ' record was' : ' records were'} embedded by a
+                  different model. Rebuild the knowledge base to compare them.
+                </p>
+              ) : null}
               <div className={styles.evidenceGrid}>
                 {(retrieval?.results || []).map((item) => (
                   <article key={item.docId} className={styles.evidenceCard}>

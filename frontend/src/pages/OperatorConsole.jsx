@@ -14,7 +14,7 @@ import TelemetryStatus from '../components/Operator/TelemetryStatus';
 import SearchInput from '../components/ui/SearchInput/SearchInput';
 import Select from '../components/ui/Select/Select';
 import Skeleton from '../components/ui/Skeleton/Skeleton';
-import { apiRequest, clearSession, getStoredUser } from '../api.js';
+import { apiRequest, getStoredUser } from '../api.js';
 import {
   allInOneBand,
   cellBandFor,
@@ -22,31 +22,11 @@ import {
   getCellLabel,
   sortCells,
 } from '../lib/cells/index.js';
+import { canonicalCity, cityName } from '../lib/cities.js';
 import { getNavItems } from '../lib/routes.js';
 import useLiveCells from '../lib/useLiveCells.js';
+import { useSignOut } from '../lib/useSignOut.js';
 import styles from './OperatorConsole.module.css';
-
-/** The municipalities the console can show, by either code family. */
-const CITY_NAMES = {
-  'CITY-MP-BPL': 'Bhopal',
-  'CITY-MP-SHR': 'Sehore',
-  'CITY-MP-IDR': 'Indore',
-  'CITY-MP-AST': 'Ashta',
-  'CITY-IND-BPL8': 'Bhopal',
-  'CITY-IND-INR6': 'Indore',
-  'CITY-IND-SHR4': 'Sehore',
-  'CITY-IND-AST4': 'Ashta',
-};
-
-// Both families name the same municipality, so the city picker must group them
-// instead of showing two entries labelled Bhopal.
-const CITY_ALIASES = {
-  'CITY-IND-BPL8': 'CITY-MP-BPL',
-  'CITY-IND-INR6': 'CITY-MP-IDR',
-  'CITY-IND-SHR4': 'CITY-MP-SHR',
-  'CITY-IND-AST4': 'CITY-MP-AST',
-};
-const canonicalCity = (code) => CITY_ALIASES[code] || code;
 
 export default function OperatorConsole() {
   const { cells, connection, lastUpdated, serverUpdated, cadence, alerts } = useLiveCells();
@@ -118,7 +98,7 @@ export default function OperatorConsole() {
       .sort((a, b) => b[1] - a[1])
       .map(([code, count]) => ({
         value: code,
-        label: `${CITY_NAMES[code] || code} (${count})`,
+        label: `${cityName(code)} (${count})`,
       }));
   }, [cells]);
 
@@ -272,15 +252,7 @@ export default function OperatorConsole() {
     }
   }, []);
 
-  const handleSignOut = useCallback(async () => {
-    try {
-      await apiRequest('/auth/logout', { method: 'POST' });
-    } catch {
-      /* the local session is cleared either way */
-    }
-    clearSession();
-    navigate('/');
-  }, [navigate]);
+  const handleSignOut = useSignOut(navigate);
 
   return (
     <AppShell

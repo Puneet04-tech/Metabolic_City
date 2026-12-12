@@ -1,26 +1,17 @@
 import express from 'express';
-import { body, validationResult } from 'express-validator';
+import { body } from 'express-validator';
 import { protect, authorize } from '../middleware/auth.js';
 import { Incident } from '../models/Incident.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { broadcastIncident } from '../engine/stream.js';
 import { ingest } from './telemetry.js';
 import { congestionLevelFor } from '../services/trafficService.js';
-import { getCityCodeVariants } from '../services/cityConfig.js';
 import { safeUrl } from '../middleware/security.js';
+import { cityScope } from '../utils/cityScope.js';
+import { requireValidInput } from '../middleware/validate.js';
 
 const router = express.Router();
 const allowedStatuses = ['ACKNOWLEDGED', 'ARRIVED', 'RESOLVED'];
-
-/**
- * A field crew works for one municipality. Admins keep cross-city visibility,
- * but a crew must not be able to claim or resolve another city's incident.
- * Both city-code families are accepted, so existing incidents still match.
- */
-function cityScope(user) {
-  if (!user?.cityCode || user.role === 'admin' || user.role === 'administrator') return {};
-  return { cityCode: { $in: getCityCodeVariants(user.cityCode) } };
-}
 
 // GET /api/v1/field/tasks - List assigned and unassigned approved tasks
 router.get('/tasks', protect, authorize('field', 'admin'), async (req, res, next) => {
@@ -174,12 +165,8 @@ router.post(
     body('speedMps').isFloat({ min: 0, max: 60 }).optional(),
     body('freeFlowSpeedMps').isFloat({ min: 0, max: 60 }).optional(),
   ],
+  requireValidInput,
   async (req, res, next) => {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(422).json({ message: errors.array()[0].msg });
-    }
-
     const speedMps = Number(req.body.speedMps);
     const freeFlowSpeedMps = Number(req.body.freeFlowSpeedMps);
     if (!Number.isFinite(speedMps)) {
@@ -228,12 +215,8 @@ router.post(
     body('longitude').isFloat({ min: -180, max: 180 }),
     body('reportText').isString().trim().notEmpty().withMessage('Hazard description is required.'),
   ],
+  requireValidInput,
   async (req, res, next) => {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(422).json({ message: errors.array()[0].msg });
-    }
-
     try {
       const result = await ingest('CITIZEN_311', {
         latitude: req.body.latitude,

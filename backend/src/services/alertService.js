@@ -2,7 +2,8 @@ import { Alert } from '../models/Alert.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { TelemetryEvent } from '../models/TelemetryEvent.js';
 import { broadcastAlert } from '../engine/stream.js';
-import { getCityCodeVariants } from './cityConfig.js';
+import { isSameCity } from './cityConfig.js';
+import { isAdmin } from '../utils/cityScope.js';
 
 const ACTIVE_STATUSES = ['OPEN', 'ACKNOWLEDGED'];
 const TERMINAL_STATUSES = ['RESOLVED', 'EXPIRED'];
@@ -310,10 +311,8 @@ export async function expireStaleAlerts() {
  * confirming that another city's alert exists.
  */
 function assertAlertInMunicipality(alert, user) {
-  const role = user?.role;
-  if (role === 'admin' || role === 'administrator') return;
   if (!alert?.cityCode || !user?.cityCode) return;
-  if (getCityCodeVariants(user.cityCode).includes(String(alert.cityCode).toUpperCase())) return;
+  if (isAdmin(user) || isSameCity(alert.cityCode, user.cityCode)) return;
   const error = new Error('Alert not found.');
   error.status = 404;
   throw error;

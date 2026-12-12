@@ -6,8 +6,9 @@ import PerformancePanel from '../components/Admin/PerformancePanel';
 import QrPanel from '../components/Admin/QrPanel';
 import ThresholdForm from '../components/Admin/ThresholdForm';
 import UsersPanel from '../components/Admin/UsersPanel';
-import { apiRequest, clearSession, getStoredUser } from '../api.js';
+import { getStoredUser } from '../api.js';
 import { getNavItems } from '../lib/routes.js';
+import { useSignOut } from '../lib/useSignOut.js';
 import styles from './Admin.module.css';
 
 const SECTIONS = [
@@ -34,15 +35,7 @@ export default function Admin() {
     [searchParams, setSearchParams]
   );
 
-  const handleSignOut = useCallback(async () => {
-    try {
-      await apiRequest('/auth/logout', { method: 'POST' });
-    } catch {
-      /* the local session is cleared either way */
-    }
-    clearSession();
-    window.location.assign('/');
-  }, []);
+  const handleSignOut = useSignOut();
 
   return (
     <AppShell

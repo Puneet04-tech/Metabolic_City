@@ -2,11 +2,12 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { body, validationResult } from 'express-validator';
+import { body } from 'express-validator';
 import { User } from '../models/User.js';
 import { TokenSession } from '../models/TokenSession.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { protect, authorize, revokeToken, getJwtSecret } from '../middleware/auth.js';
+import { requireValidInput } from '../middleware/validate.js';
 import { rateLimit } from 'express-rate-limit';
 
 const router = express.Router();
@@ -127,14 +128,6 @@ const safeEqual = (supplied, expected) => {
 const LOGIN_MAX_FAILURES = Number(process.env.LOGIN_MAX_FAILURES) || 8;
 const LOGIN_LOCK_MINUTES = Number(process.env.LOGIN_LOCK_MINUTES) || 15;
 
-const validateBody = (req, res) => {
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) {
-    return res.status(422).json({ message: errors.array()[0].msg });
-  }
-  return null;
-};
-
 const validateSignupRoleFields = (role, payload) => {
   const errors = [];
   if (role === 'operator' && !payload.staffId) errors.push('Operator Console Staff ID is required.');
@@ -177,10 +170,7 @@ const signupValidators = [
 ];
 
 // POST /api/auth/signup
-router.post('/signup', authLimiter, signupValidators, async (req, res) => {
-  const badRequest = validateBody(req, res);
-  if (badRequest) return;
-
+router.post('/signup', authLimiter, signupValidators, requireValidInput, async (req, res) => {
   try {
     const role = normalizeRole(req.body.role);
     const roleErrors = validateSignupRoleFields(role, req.body);
@@ -251,10 +241,7 @@ router.post('/signup', authLimiter, signupValidators, async (req, res) => {
 });
 
 // POST /api/auth/login
-router.post('/login', authLimiter, commonValidators, async (req, res) => {
-  const badRequest = validateBody(req, res);
-  if (badRequest) return;
-
+router.post('/login', authLimiter, commonValidators, requireValidInput, async (req, res) => {
   try {
     const role = normalizeRole(req.body.role);
     const cityCode = req.body.cityCode.trim();

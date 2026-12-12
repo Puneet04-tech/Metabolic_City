@@ -1,6 +1,6 @@
 import express from 'express';
 import mongoose from 'mongoose';
-import { body, query, validationResult } from 'express-validator';
+import { body, query } from 'express-validator';
 import { protect, authorize } from '../middleware/auth.js';
 import { CellLock } from '../models/CellLock.js';
 import { Incident } from '../models/Incident.js';
@@ -8,44 +8,30 @@ import { SpatialCell } from '../models/SpatialCell.js';
 import { synthesizeAction } from '../services/actionSynthesizer.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { User } from '../models/User.js';
-import { getRiskThreshold } from '../engine/risk.js';
-import { getCityCodeVariants } from '../services/cityConfig.js';
+import { isSameCity } from '../services/cityConfig.js';
 import { broadcastIncident } from '../engine/stream.js';
+import { cityScope, inScope } from '../utils/cityScope.js';
+import { requireValidInput } from '../middleware/validate.js';
 
 const router = express.Router();
 
 /**
- * A municipality's operators act on its own cells. Admins keep the cross-city
- * view the rest of the API gives them.
+ * Load a cell the signed-in operator may act on. The risk threshold is not
+ * enforced here: operators can dispatch any cell in their city, and the UI
+ * warns them when the cell is below the threshold.
  */
-function cityScope(user) {
-  if (!user?.cityCode) return {};
-  if (user.role === 'admin' || user.role === 'administrator') return {};
-  return { cityCode: { $in: getCityCodeVariants(user.cityCode) } };
-}
-
-function cellInScope(cell, user) {
-  if (!cell?.cityCode) return true;
-  if (user?.role === 'admin' || user?.role === 'administrator') return true;
-  if (!user?.cityCode) return false;
-  return getCityCodeVariants(user.cityCode).includes(String(cell.cityCode).toUpperCase());
-}
-
-const criticalOnly = async (h3Index, user) => {
+const loadOperatorCell = async (h3Index, user) => {
   const cell = await SpatialCell.findOne({ h3Index }).lean();
-  const threshold = await getRiskThreshold();
   if (!cell) {
     const error = new Error('H3 spatial cell not found.');
     error.status = 404;
     throw error;
   }
-  if (!cellInScope(cell, user)) {
+  if (!inScope(cell, user)) {
     const error = new Error('This spatial cell belongs to another municipality.');
     error.status = 403;
     throw error;
   }
-  // Removed threshold restriction - operators can dispatch any cell
-  // Warning is shown in the UI instead
   return cell;
 };
 
@@ -116,7 +102,7 @@ router.get('/:incidentId', protect, authorize('operator', 'admin', 'field'), asy
 // GET /api/v1/incidents/:h3Index/action - Synthesize action for critical cell
 router.get('/:h3Index/action', protect, authorize('operator', 'admin'), async (req, res, next) => {
   try {
-    const cell = await criticalOnly(req.params.h3Index, req.user);
+    const cell = await loadOperatorCell(req.params.h3Index, req.user);
     const transitAlerts = req.query.transitAlert ? (Array.isArray(req.query.transitAlert) ? req.query.transitAlert : [req.query.transitAlert]) : [];
     const action = await synthesizeAction(cell, transitAlerts);
 
@@ -147,7 +133,7 @@ router.get('/:h3Index/action', protect, authorize('operator', 'admin'), async (r
 // POST /api/v1/incidents/:h3Index/lock - Acquire mutex on cell decision
 router.post('/:h3Index/lock', protect, authorize('operator', 'admin'), async (req, res, next) => {
   try {
-    await criticalOnly(req.params.h3Index, req.user);
+    await loadOperatorCell(req.params.h3Index, req.user);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 60 * 1000); // 60s TTL
 
@@ -218,15 +204,11 @@ router.post(
     body('decision').isIn(['approve', 'override']).withMessage('decision must be approve or override.'),
     body('overrideReason').optional().isString().trim(),
   ],
+  requireValidInput,
   async (req, res, next) => {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(422).json({ message: errors.array()[0].msg });
-    }
-
     try {
       const { decision, overrideReason } = req.body;
-      const cell = await criticalOnly(req.params.h3Index, req.user);
+      const cell = await loadOperatorCell(req.params.h3Index, req.user);
 
       const lock = await CellLock.findOne({
         h3Index: cell.h3Index,
@@ -304,12 +286,8 @@ router.patch(
   protect,
   authorize('operator', 'admin'),
   [body('crewId').isMongoId().withMessage('A valid crewId is required.')],
+  requireValidInput,
   async (req, res, next) => {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(422).json({ message: errors.array()[0].msg });
-    }
-
     try {
       if (!mongoose.isValidObjectId(req.params.incidentId)) {
         return res.status(422).json({ message: 'Invalid incident ID format.' });
@@ -329,11 +307,7 @@ router.patch(
       if (!crew || crew.role !== 'field_crew' || crew.active === false) {
         return res.status(422).json({ message: 'Assignments must target an active field crew account.' });
       }
-      if (
-        existing.cityCode &&
-        crew.cityCode &&
-        !getCityCodeVariants(crew.cityCode).includes(String(existing.cityCode).toUpperCase())
-      ) {
+      if (existing.cityCode && crew.cityCode && !isSameCity(crew.cityCode, existing.cityCode)) {
         return res.status(422).json({ message: 'That crew member belongs to a different municipality.' });
       }
 
@@ -385,12 +359,8 @@ router.post(
       .isLength({ max: 2000 })
       .withMessage('Note text must be 2000 characters or fewer.'),
   ],
+  requireValidInput,
   async (req, res, next) => {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(422).json({ message: errors.array()[0].msg });
-    }
-
     try {
       if (!mongoose.isValidObjectId(req.params.incidentId)) {
         return res.status(422).json({ message: 'Invalid incident ID format.' });

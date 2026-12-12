@@ -175,3 +175,8 @@ services:
         sync: false
       - key: SIGNUP_FIELD_CREW_CODE
         sync: false
+      # Login lockout after repeated failed passwords.
+      - key: LOGIN_MAX_FAILURES
+        value: 8
+      - key: LOGIN_LOCK_MINUTES
+        value: 15

@@ -59,20 +59,9 @@ export async function apiRequest(path, options = {}) {
 
   if (response.status === 401 && auth) {
     if (canRefreshFor(path, options) && getToken()) {
-      let refreshStatus = null;
-      try {
-        const refreshResponse = await fetch(`${API_URL}/auth/refresh`, { method: 'POST', credentials: 'include' });
-        refreshStatus = refreshResponse.status;
-        if (refreshResponse.ok) {
-          const refreshed = await refreshResponse.json();
-          setSession(refreshed.token, refreshed.user);
-          return apiRequest(path, { ...options, _retried: true });
-        }
-      } catch {
-        // A restart or a dropped connection is not a rejected session: keep
-        // the token so the next request can try again.
-      }
-      if (refreshStatus === 401 || refreshStatus === 403) clearSession();
+      // refreshAccessToken clears the session only when the server rejects the
+      // refresh token. A dropped connection keeps it for the next request.
+      if (await refreshAccessToken()) return apiRequest(path, { ...options, _retried: true });
     } else {
       clearSession();
     }

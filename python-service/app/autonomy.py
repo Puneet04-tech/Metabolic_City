@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .agents import run_workflow
+from .common import to_float as _number, utcnow_naive as _utcnow
 from .config import settings
 from .db import db
 from .signals import active_alerts_by_cell
@@ -19,19 +20,6 @@ CELL_FIELDS = {
     "lastUpdated": 1,
     "telemetryStats.lastObservedAt": 1,
 }
-
-
-def _number(value: Any, default: float = 0.0) -> float:
-    try:
-        parsed = float(value)
-        return parsed if parsed == parsed else default
-    except (TypeError, ValueError):
-        return default
-
-
-def _utcnow() -> datetime:
-    """Naive UTC, matching the tz_aware=False Mongo client."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def _alert_severity(alerts: list[dict[str, Any]] | None) -> float:

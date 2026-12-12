@@ -37,6 +37,14 @@ export function canonicalCityCode(cityCode) {
   return aliasToCanonical.get(code) || code;
 }
 
+/** True when two codes name the same municipality, in either code family. */
+export function isSameCity(left, right) {
+  const first = normalizeCityCode(left);
+  const second = normalizeCityCode(right);
+  if (!first || !second) return false;
+  return canonicalCityCode(first) === canonicalCityCode(second);
+}
+
 /** Every code that refers to the same city, including the one supplied. */
 export function getCityCodeVariants(cityCode) {
   const code = normalizeCityCode(cityCode);

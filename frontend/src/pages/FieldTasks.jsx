@@ -9,10 +9,12 @@ import EmptyState from '../components/ui/EmptyState/EmptyState';
 import ErrorState from '../components/ui/ErrorState/ErrorState';
 import SegmentedControl from '../components/ui/SegmentedControl/SegmentedControl';
 import Skeleton from '../components/ui/Skeleton/Skeleton';
-import { apiRequest, clearSession, getStoredUser } from '../api.js';
+import { apiRequest, getStoredUser } from '../api.js';
 import { cellCenter, distanceMeters } from '../lib/geo.js';
 import { PRIORITY_ORDER } from '../lib/taskStatus.js';
 import { getNavItems } from '../lib/routes.js';
+import { useOnlineStatus } from '../lib/useOnlineStatus.js';
+import { useSignOut } from '../lib/useSignOut.js';
 import { getPendingFieldUpdates, flushFieldOutbox } from '../lib/fieldOutbox.js';
 import styles from './FieldTasks.module.css';
 
@@ -26,7 +28,7 @@ export default function FieldTasks() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [sortBy, setSortBy] = useState('priority');
-  const [offline, setOffline] = useState(() => (typeof navigator === 'undefined' ? false : !navigator.onLine));
+  const offline = !useOnlineStatus();
   const [pending, setPending] = useState(0);
   const [position, setPosition] = useState(null);
   const [syncing, setSyncing] = useState(false);
@@ -56,18 +58,6 @@ export default function FieldTasks() {
     load();
     refreshPending();
   }, [load, refreshPending]);
-
-  // Connectivity and the pending queue are part of the field state.
-  useEffect(() => {
-    const goOnline = () => setOffline(false);
-    const goOffline = () => setOffline(true);
-    window.addEventListener('online', goOnline);
-    window.addEventListener('offline', goOffline);
-    return () => {
-      window.removeEventListener('online', goOnline);
-      window.removeEventListener('offline', goOffline);
-    };
-  }, []);
 
   // The crew's position is only requested when the distance sort is chosen.
   useEffect(() => {
@@ -117,15 +107,7 @@ export default function FieldTasks() {
     }
   }, [load, refreshPending]);
 
-  const handleSignOut = useCallback(async () => {
-    try {
-      await apiRequest('/auth/logout', { method: 'POST' });
-    } catch {
-      /* the local session is cleared either way */
-    }
-    clearSession();
-    navigate('/');
-  }, [navigate]);
+  const handleSignOut = useSignOut(navigate);
 
   const openTask = useCallback((task) => navigate(`/field/tasks/${task._id}`), [navigate]);
 

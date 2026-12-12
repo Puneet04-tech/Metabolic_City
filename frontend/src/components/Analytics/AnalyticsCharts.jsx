@@ -16,7 +16,7 @@ import {
 import ChartFrame from './ChartFrame';
 import { getChartTheme } from '../../lib/chartTheme.js';
 import { useTheme } from '../../lib/theme.jsx';
-import { incidentStatusLabel } from '../../lib/taskStatus.js';
+import { INCIDENT_STATUS_ORDER, incidentStatusLabel } from '../../lib/taskStatus.js';
 import styles from './AnalyticsCharts.module.css';
 
 const DAY_FORMAT = { day: '2-digit', month: 'short' };
@@ -127,17 +127,6 @@ export const CriticalIncidentsPerDayChart = memo(function CriticalIncidentsPerDa
   );
 });
 
-const PIPELINE_ORDER = [
-  'DETECTED',
-  'APPROVED',
-  'DISPATCHED',
-  'ACKNOWLEDGED',
-  'ARRIVED',
-  'ESCALATED',
-  'RESOLVED',
-  'OVERRIDDEN',
-];
-
 /** Where the incidents sit in the response pipeline — a stacked proportion bar. */
 export const ResponsePipelineChart = memo(function ResponsePipelineChart({ statusCounts }) {
   useTheme();
@@ -146,9 +135,9 @@ export const ResponsePipelineChart = memo(function ResponsePipelineChart({ statu
     const total = [...counts.values()].reduce((sum, value) => sum + value, 0);
     // Every status the database holds must be drawn, otherwise the shares do
     // not add up to the incident total. Unknown statuses keep their raw value.
-    const known = new Set(PIPELINE_ORDER);
+    const known = new Set(INCIDENT_STATUS_ORDER);
     const order = [
-      ...PIPELINE_ORDER.filter((status) => counts.get(status)),
+      ...INCIDENT_STATUS_ORDER.filter((status) => counts.get(status)),
       ...[...counts.keys()].filter((status) => !known.has(status) && counts.get(status)),
     ];
     return order.map((status) => ({

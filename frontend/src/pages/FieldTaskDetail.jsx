@@ -14,10 +14,12 @@ import Skeleton from '../components/ui/Skeleton/Skeleton';
 import Textarea from '../components/ui/Textarea/Textarea';
 import { Dialog, DialogContent } from '../components/ui/Dialog/Dialog';
 import { useToast } from '../components/ui/Toast/Toast';
-import { apiRequest, clearSession, getStoredUser } from '../api.js';
+import { apiRequest, getStoredUser } from '../api.js';
 import { cellCenter, mapsUrl } from '../lib/geo.js';
 import { actionLabelFor, nextStatusFor, priorityLabel, prioritySeverity, TASK_STATUSES } from '../lib/taskStatus.js';
 import { getNavItems } from '../lib/routes.js';
+import { useOnlineStatus } from '../lib/useOnlineStatus.js';
+import { useSignOut } from '../lib/useSignOut.js';
 import { enqueueFieldUpdate, flushFieldOutbox, getPendingFieldUpdates } from '../lib/fieldOutbox.js';
 import styles from './FieldTaskDetail.module.css';
 
@@ -65,7 +67,7 @@ export default function FieldTaskDetail() {
   const [note, setNote] = useState('');
   const [photo, setPhoto] = useState('');
   const [saving, setSaving] = useState(false);
-  const [offline, setOffline] = useState(() => (typeof navigator === 'undefined' ? false : !navigator.onLine));
+  const offline = !useOnlineStatus();
   const [pending, setPending] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const photoInputRef = useRef(null);
@@ -87,17 +89,6 @@ export default function FieldTaskDetail() {
     load();
     getPendingFieldUpdates().then(setPending);
   }, [load]);
-
-  useEffect(() => {
-    const goOnline = () => setOffline(false);
-    const goOffline = () => setOffline(true);
-    window.addEventListener('online', goOnline);
-    window.addEventListener('offline', goOffline);
-    return () => {
-      window.removeEventListener('online', goOnline);
-      window.removeEventListener('offline', goOffline);
-    };
-  }, []);
 
   const center = useMemo(() => (task ? cellCenter(task.h3Index) : null), [task]);
 
@@ -183,15 +174,7 @@ export default function FieldTaskDetail() {
     }
   }, [load, push]);
 
-  const handleSignOut = useCallback(async () => {
-    try {
-      await apiRequest('/auth/logout', { method: 'POST' });
-    } catch {
-      /* the local session is cleared either way */
-    }
-    clearSession();
-    navigate('/');
-  }, [navigate]);
+  const handleSignOut = useSignOut(navigate);
 
   const actionLabel = task ? actionLabelFor(task.status) : null;
 

@@ -10,12 +10,44 @@ const router = express.Router();
 // (operator accounts and existing printed codes).
 const CITY_CODE_PATTERN = /^CITY-[A-Z]{2,3}-[A-Z0-9]{2,8}$/;
 
+const QR_STYLE = {
+  width: 300,
+  margin: 2,
+  color: { dark: '#1D4ED8', light: '#FFFFFF' },
+};
+
+const CITY_CODE_ERROR = 'City code must look like CITY-MP-BPL or CITY-IND-BPL8.';
+const LOCATION_ERROR = 'Latitude and longitude are required for a location code.';
+
+/** A finite coordinate pair inside the valid ranges, or null. */
 function normalizeCoordinates(latitude, longitude) {
   const lat = Number(latitude);
   const lon = Number(longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
   return { latitude: lat, longitude: lon };
+}
+
+/**
+ * A printable code needs a real coordinate pair. Without one the report form
+ * can never be submitted, or is anchored at 0,0.
+ */
+function isUsableLocation(coords) {
+  return Boolean(coords) && !(coords.latitude === 0 && coords.longitude === 0);
+}
+
+function cityCodeProblem(cityCode) {
+  if (!cityCode) return 'cityCode is required';
+  return CITY_CODE_PATTERN.test(cityCode) ? null : CITY_CODE_ERROR;
+}
+
+function h3IndexFor(coords) {
+  try {
+    return h3.latLngToCell(coords.latitude, coords.longitude, 8);
+  } catch (error) {
+    console.error('H3 generation error:', error.message);
+    return null;
+  }
 }
 
 /**
@@ -26,86 +58,63 @@ function normalizeCoordinates(latitude, longitude) {
  *   "locationId": "unique-location-id",
  *   "createdAt": "ISO-timestamp"
  * }
+ *
+ * Coordinates travel with the code so a resident can report without enabling
+ * geolocation on the phone.
  */
+function buildLocationCode({ cityCode, locationId, label, coords }) {
+  return {
+    type: 'citizen_report',
+    cityCode,
+    locationId,
+    h3Index: h3IndexFor(coords),
+    ...coords,
+    label: label || `Location ${locationId}`,
+    createdAt: new Date().toISOString(),
+  };
+}
 
 // Get frontend URL from environment or use default
-const getFrontendUrl = () => {
-  return process.env.FRONTEND_URL || 'http://localhost:5173';
-};
+const getFrontendUrl = () => process.env.FRONTEND_URL || 'http://localhost:5173';
+
+/** The URL the printed code opens; the data rides as one query parameter. */
+function buildReportUrl(frontendUrl, qrData) {
+  return `${frontendUrl}/citizen-report?data=${encodeURIComponent(JSON.stringify(qrData))}`;
+}
 
 // POST /api/v1/qr/generate - Generate QR code for a location
 router.post('/generate', protect, authorize('operator', 'admin'), async (req, res, next) => {
   try {
-    const { cityCode, locationId, label } = req.body;
-    const normalizedCityCode = normalizeCityCode(cityCode);
+    const { locationId, label } = req.body;
+    const normalizedCityCode = normalizeCityCode(req.body.cityCode);
 
-    if (!normalizedCityCode || !locationId) {
+    if (!locationId) {
       return res.status(400).json({
         error: 'ERR_MISSING_FIELDS',
-        message: 'cityCode and locationId are required'
+        message: 'cityCode and locationId are required',
       });
     }
 
-    // Validate city code format
-    if (!CITY_CODE_PATTERN.test(normalizedCityCode)) {
+    const cityProblem = cityCodeProblem(normalizedCityCode);
+    if (cityProblem) {
       return res.status(400).json({
-        error: 'ERR_INVALID_CITY_CODE',
-        message: 'City code must look like CITY-MP-BPL or CITY-IND-BPL8.'
+        error: normalizedCityCode ? 'ERR_INVALID_CITY_CODE' : 'ERR_MISSING_FIELDS',
+        message: cityProblem,
       });
     }
 
-    // A code without a real coordinate pair produces a report form that can
-    // never be submitted (or, worse, one anchored at 0,0), so refuse it here.
     const coords = normalizeCoordinates(req.body.latitude, req.body.longitude);
-    if (!coords || (coords.latitude === 0 && coords.longitude === 0)) {
-      return res.status(400).json({
-        error: 'ERR_INVALID_LOCATION',
-        message: 'Latitude and longitude are required for a location code.',
-      });
+    if (!isUsableLocation(coords)) {
+      return res.status(400).json({ error: 'ERR_INVALID_LOCATION', message: LOCATION_ERROR });
     }
 
-    let h3Index = null;
-    try {
-      h3Index = h3.latLngToCell(coords.latitude, coords.longitude, 8);
-    } catch (error) {
-      console.error('H3 generation error:', error);
-    }
+    const qrData = buildLocationCode({ cityCode: normalizedCityCode, locationId, label, coords });
+    const reportUrl = buildReportUrl(getFrontendUrl(), qrData);
+    const qrCode = await QRCode.toDataURL(reportUrl, QR_STYLE);
 
-    // QR Code Data Structure. Coordinates travel with the code so a resident
-    // can report without enabling geolocation.
-    const qrData = {
-      type: 'citizen_report',
-      cityCode: normalizedCityCode,
-      locationId,
-      h3Index,
-      ...coords,
-      label: label || `Location ${locationId}`,
-      createdAt: new Date().toISOString()
-    };
-
-    // Encode the data as a URL query parameter
-    const encodedData = encodeURIComponent(JSON.stringify(qrData));
-    const reportUrl = `${getFrontendUrl()}/citizen-report?data=${encodedData}`;
-
-    // Generate QR Code as base64 image (encodes the URL, not just JSON)
-    const qrCodeDataURL = await QRCode.toDataURL(reportUrl, {
-      width: 300,
-      margin: 2,
-      color: {
-        dark: '#1D4ED8',
-        light: '#FFFFFF'
-      }
-    });
-
-    res.json({
-      success: true,
-      qrCode: qrCodeDataURL,
-      reportUrl,
-      data: qrData,
-      h3Index
-    });
+    return res.json({ success: true, qrCode, reportUrl, data: qrData, h3Index: qrData.h3Index });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 });
 
@@ -115,27 +124,25 @@ router.post('/batch-generate', protect, authorize('operator', 'admin'), async (r
     const { locations } = req.body;
     const normalizedCityCode = normalizeCityCode(req.body.cityCode);
 
-    if (!normalizedCityCode || !Array.isArray(locations) || locations.length === 0) {
+    if (!Array.isArray(locations) || locations.length === 0) {
       return res.status(400).json({
         error: 'ERR_INVALID_REQUEST',
-        message: 'cityCode and locations array are required'
+        message: 'cityCode and locations array are required',
       });
     }
 
-    if (!CITY_CODE_PATTERN.test(normalizedCityCode)) {
+    const cityProblem = cityCodeProblem(normalizedCityCode);
+    if (cityProblem) {
       return res.status(400).json({
-        error: 'ERR_INVALID_CITY_CODE',
-        message: 'City code must look like CITY-MP-BPL or CITY-IND-BPL8.'
+        error: normalizedCityCode ? 'ERR_INVALID_CITY_CODE' : 'ERR_INVALID_REQUEST',
+        message: cityProblem,
       });
     }
 
-    // A code without a real coordinate pair produces a report form that can
-    // never be submitted (or, worse, one anchored at 0,0), so refuse it here.
+    // Every location is checked before anything is generated: a partial batch
+    // would print codes that cannot be used.
     const invalidLocations = locations
-      .filter((location) => {
-        const coords = normalizeCoordinates(location.latitude, location.longitude);
-        return !coords || (coords.latitude === 0 && coords.longitude === 0);
-      })
+      .filter((location) => !isUsableLocation(normalizeCoordinates(location.latitude, location.longitude)))
       .map((location) => location.locationId || 'unnamed location');
 
     if (invalidLocations.length) {
@@ -151,59 +158,23 @@ router.post('/batch-generate', protect, authorize('operator', 'admin'), async (r
       locations.map(async (location) => {
         const { locationId, label } = location;
         const coords = normalizeCoordinates(location.latitude, location.longitude);
-
-        // Generate H3 index if lat/lon provided
-        let h3Index = null;
-        if (coords) {
-          try {
-            h3Index = h3.latLngToCell(coords.latitude, coords.longitude, 8);
-          } catch (error) {
-            console.error('H3 generation error:', error);
-          }
-        }
-
-        const qrData = {
-          type: 'citizen_report',
-          cityCode: normalizedCityCode,
-          locationId,
-          h3Index,
-          ...(coords || {}),
-          label: label || `Location ${locationId}`,
-          createdAt: new Date().toISOString()
-        };
-
-        // Encode the data as a URL query parameter
-        const encodedData = encodeURIComponent(JSON.stringify(qrData));
-        const reportUrl = `${frontendUrl}/citizen-report?data=${encodedData}`;
-
-        // Generate QR Code as base64 image (encodes the URL, not just JSON)
-        const qrCodeDataURL = await QRCode.toDataURL(reportUrl, {
-          width: 300,
-          margin: 2,
-          color: {
-            dark: '#1D4ED8',
-            light: '#FFFFFF'
-          }
-        });
+        const qrData = buildLocationCode({ cityCode: normalizedCityCode, locationId, label, coords });
+        const reportUrl = buildReportUrl(frontendUrl, qrData);
 
         return {
           locationId,
           label: qrData.label,
-          qrCode: qrCodeDataURL,
+          qrCode: await QRCode.toDataURL(reportUrl, QR_STYLE),
           reportUrl,
           data: qrData,
-          h3Index
+          h3Index: qrData.h3Index,
         };
       })
     );
 
-    res.json({
-      success: true,
-      count: qrCodes.length,
-      qrCodes
-    });
+    return res.json({ success: true, count: qrCodes.length, qrCodes });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 });
 
@@ -214,20 +185,16 @@ router.get('/decode', (req, res) => {
   if (!data) {
     return res.status(400).json({
       error: 'ERR_MISSING_DATA',
-      message: 'data parameter is required'
+      message: 'data parameter is required',
     });
   }
 
   try {
-    const decoded = JSON.parse(decodeURIComponent(data));
-    res.json({
-      success: true,
-      decoded
-    });
+    return res.json({ success: true, decoded: JSON.parse(decodeURIComponent(data)) });
   } catch (error) {
-    res.status(400).json({
+    return res.status(400).json({
       error: 'ERR_INVALID_JSON',
-      message: 'Invalid JSON data in QR code'
+      message: 'Invalid JSON data in QR code',
     });
   }
 });
