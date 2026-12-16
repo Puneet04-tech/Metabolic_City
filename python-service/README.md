@@ -63,18 +63,24 @@ takes precedence. There is no localhost fallback. In production, set
 
 ## Tests
 
-The retrieval ranking has a permanent test that needs no MongoDB and no
-network. It uses a small in-memory corpus and a fake database:
+The service has two permanent tests. They need no MongoDB and no network, and
+they use a small in-memory corpus and a fake database:
 
 ```bash
 .venv/Scripts/python.exe tests/test_rag_ranking.py
-# or
+.venv/Scripts/python.exe tests/test_agent_workflow.py
+# or both at once
 .venv/Scripts/python.exe -m unittest discover -s tests -t .
 ```
 
-It pins the weight table, the score floor, per-cell diversity, the playbook
-promotion, the exclusion of a vector with the wrong size, and the loss of the
-semantic signal for a document from another embedding model.
+`test_rag_ranking.py` pins the weight table, the score floor, per-cell
+diversity, the playbook promotion, the exclusion of a vector with the wrong
+size, and the loss of the semantic signal for a document from another
+embedding model.
+
+`test_agent_workflow.py` pins the agent rules: both city code families, the
+resource list for a quiet and a critical cell, the single owner of that list,
+the escalation reason, and the deviation window.
 
 ## Cloudflare Workers AI
 

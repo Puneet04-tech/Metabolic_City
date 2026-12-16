@@ -17,6 +17,27 @@ from .rag_service import build_brief, retrieve
 from .signals import signal as live_signal
 
 
+# Where the persisted incident status sits in the response cycle.
+STAGE_BY_STATUS = {
+    "DETECTED": "awaiting-approval",
+    "APPROVED": "awaiting-crew",
+    "DISPATCHED": "crew-assigned",
+    "ACKNOWLEDGED": "crew-accepted",
+    "ARRIVED": "on-site",
+    "RESOLVED": "closed",
+    "ESCALATED": "escalated",
+    "OVERRIDDEN": "operator-override",
+    "DRY_RUN": "advisory-only",
+}
+
+# A crew's own history beats the default, so a cell with no history is the
+# only case that falls back to these minutes.
+BASE_RESOLUTION_MINUTES = {"CRITICAL": 90, "HIGH": 150, "MODERATE": 240, "LOW": 360}
+
+# An incident open for this many escalation windows counts as a deviation.
+DEVIATION_WINDOWS = 2
+
+
 class IncidentState(TypedDict, total=False):
     runId: str
     h3Index: str
@@ -31,6 +52,7 @@ class IncidentState(TypedDict, total=False):
     riskAssessment: dict[str, Any]
     graph: dict[str, Any]
     retrieval: dict[str, Any]
+    recommendedResources: list[str]
     similarIncidents: list[dict[str, Any]]
     relevantSops: list[dict[str, Any]]
     assignedCrews: list[dict[str, Any]]
@@ -176,17 +198,25 @@ def context_retrieval(state: IncidentState) -> IncidentState:
     cell = state.get("cell") or {}
     context = cell.get("context") or {}
     alerts = (state.get("signal") or {}).get("alerts") or []
+    # Real words only: a numeric risk in the text becomes single-digit tokens
+    # that match nothing, while the severity word is evidence the corpus uses.
     query = " ".join(
         str(part or "")
         for part in (
+            state.get("severity"),
             state.get("category"),
-            " ".join(context.get("streets") or []),
             context.get("waterway"),
-            " ".join(alert.get("title") for alert in alerts[:3]),
-            f"risk {cell.get('compositeRisk')}",
+            " ".join(context.get("streets") or []),
+            " ".join(str(alert.get("title") or "") for alert in alerts[:3]),
         )
     )
-    retrieval = retrieve(cell.get("h3Index", ""), query=query, k=6)
+    retrieval = retrieve(
+        cell.get("h3Index", ""),
+        query=query,
+        k=6,
+        # The cell document is already loaded, so do not read it again.
+        city_code=cell.get("cityCode"),
+    )
     return {
         **state,
         "retrieval": retrieval,
@@ -195,20 +225,26 @@ def context_retrieval(state: IncidentState) -> IncidentState:
         "trace": _trace(
             state,
             "context_retrieval",
-            f"Retrieved {len(retrieval.get('results', []))} evidence documents across spatial, semantic and temporal channels.",
+            f"Retrieved {len(retrieval.get('results', []))} evidence documents on seven signals.",
             started,
-            {"query": retrieval.get("query"), "results": len(retrieval.get("results", []))},
+            {
+                "query": retrieval.get("query"),
+                "results": len(retrieval.get("results", [])),
+                "weakMatch": retrieval.get("weakMatch"),
+            },
         ),
     }
 
 
 def _city_variants(city: str | None) -> list[str]:
-    """Every code that names this municipality, the canonical one first."""
+    """Every code that names this municipality, once each, canonical first."""
     if not city:
         return []
     canonical = canonical_city(city)
     family = CITY_FAMILIES.get(canonical)
-    return [canonical, *family] if family else [city]
+    if not family:
+        return [city]
+    return [canonical, *(code for code in family if code != canonical)]
 
 
 def _playbook_resources(
@@ -274,13 +310,14 @@ def resource_allocation(state: IncidentState) -> IncidentState:
         for crew in crews[:2]
     ]
     memory = state.get("memory") or {}
-    historical = (memory.get("personality") or {}).get("averageResolutionMinutes")
-    base = {"CRITICAL": 90, "HIGH": 150, "MODERATE": 240, "LOW": 360}.get(state.get("severity", "LOW"), 240)
-    estimated = round(historical) if historical else base
-    if not assigned:
-        estimated = base
+    # A history value can be missing, zero or text; only a positive number is
+    # a useful estimate, and round() on text would break the whole run.
+    historical = _number((memory.get("personality") or {}).get("averageResolutionMinutes"))
+    base = BASE_RESOLUTION_MINUTES.get(state.get("severity", "LOW"), 240)
+    estimated = round(historical) if assigned and historical > 0 else base
     return {
         **state,
+        "recommendedResources": resources,
         "assignedCrews": assigned,
         "estimatedResolutionMinutes": estimated,
         "trace": _trace(
@@ -297,9 +334,9 @@ def communication(state: IncidentState) -> IncidentState:
     started = time.perf_counter()
     cell = state.get("cell") or {}
     alert_severity = _number((state.get("signal") or {}).get("alertSeverity"))
-    resources = _playbook_resources(
-        cell, state.get("category", "municipal-hazard"), alert_severity
-    )
+    # One owner for the resource list: the allocation node. Computing it again
+    # here could pick a different list from the one the trace reported.
+    resources = state.get("recommendedResources") or []
     sops = state.get("relevantSops") or []
     effective = (state.get("riskAssessment") or {}).get("effectiveRisk", _number(cell.get("compositeRisk")))
     action_word = "Monitor; inspect" if state.get("severity") == "LOW" else "Deploy"
@@ -314,14 +351,14 @@ def communication(state: IncidentState) -> IncidentState:
         f"[METABOLIC CITY {state.get('severity')}] H3 {cell.get('h3Index')} | "
         f"Effective risk {_number(effective):.1f}/10 (cell {_number(cell.get('compositeRisk')):.1f}, "
         f"active alert {alert_severity:.1f}) | {state.get('category')} | "
-        f"{action_word}: {', '.join(resources[:3])}. "
+        f"{action_word}: {', '.join(resources[:3]) or 'field inspection'}. "
         + ("Agent authorized to dispatch." if state.get("canAct") else "Operator confirmation required.")
     )
     fallback = (
         f"{state.get('severity')} priority in {cell.get('h3Index')}. "
         f"The effective risk is {_number(effective):.1f}/10: cell composite "
         f"{_number(cell.get('compositeRisk')):.1f}, strongest active alert {alert_severity:.1f}. "
-        f"Recommended resources: {', '.join(resources)}. "
+        f"Recommended resources: {', '.join(resources) or 'field inspection'}. "
         f"Reference: {sops[0]['title'] if sops else 'municipal playbook'}."
         f"{stale_note} "
         "Verify the site before committing the dispatch; this brief is decision support, not a field measurement."
@@ -370,20 +407,14 @@ def execution(state: IncidentState) -> IncidentState:
     incident = state.get("incident") or {}
     cell = state.get("cell") or {}
     status = str(incident.get("status") or "DRY_RUN").upper()
-    stage = {
-        "DETECTED": "awaiting-approval",
-        "APPROVED": "awaiting-crew",
-        "DISPATCHED": "crew-assigned",
-        "ACKNOWLEDGED": "crew-accepted",
-        "ARRIVED": "on-site",
-        "RESOLVED": "closed",
-        "ESCALATED": "escalated",
-        "OVERRIDDEN": "operator-override",
-        "DRY_RUN": "advisory-only",
-    }.get(status, "unknown")
+    stage = STAGE_BY_STATUS.get(status, "unknown")
     detected = _dt(incident.get("detectedAt"))
     elapsed = round((datetime.now(timezone.utc) - detected).total_seconds() / 60) if detected else None
-    deviation = status == "ESCALATED" or (elapsed is not None and elapsed > settings.escalation_minutes * 2 and status not in ("RESOLVED", "OVERRIDDEN"))
+    deviation = status == "ESCALATED" or (
+        elapsed is not None
+        and elapsed > settings.escalation_minutes * DEVIATION_WINDOWS
+        and status not in ("RESOLVED", "OVERRIDDEN")
+    )
     progress = {
         "status": status,
         "stage": stage,
@@ -481,14 +512,21 @@ def escalation(state: IncidentState) -> IncidentState:
             executed = bool(result.get("escalated"))
         except Exception as error:
             actions.append({"type": "escalate", "ok": False, "error": str(error)[:240]})
+    # The reason must name the rule that fired. A deviation or a status that is
+    # already escalated can recommend escalation with no elapsed time at all.
+    if not should_escalate:
+        reason, triggered_by = "No escalation threshold crossed", None
+    elif elapsed is not None and elapsed >= threshold:
+        reason, triggered_by = f"Unacknowledged for {elapsed} minutes", "age"
+    elif progress.get("deviationDetected"):
+        reason, triggered_by = "Execution deviation detected", "deviation"
+    else:
+        reason, triggered_by = "Incident is already escalated", "status"
     result = {
         "recommended": should_escalate,
         "thresholdMinutes": threshold,
-        "reason": (
-            f"Unacknowledged for {elapsed} minutes"
-            if should_escalate and elapsed is not None
-            else "No escalation threshold crossed"
-        ),
+        "reason": reason,
+        "triggeredBy": triggered_by,
         "action": "notify-administrator-and-request-backup" if should_escalate else "continue-monitoring",
         "executed": executed,
         "note": (
