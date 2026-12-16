@@ -246,11 +246,14 @@ def _cosine(left: list[float], right: list[float]) -> float:
 def _incident_document(incident: dict[str, Any]) -> dict[str, Any]:
     action = incident.get("action") or {}
     detected = incident.get("detectedAt") or incident.get("createdAt")
+    # The date can arrive as a datetime from MongoDB or as an ISO string from
+    # an API payload. Read both, so the season and hour are correct either way.
+    detected_at = to_datetime(detected)
     month = 1
     hour = 12
-    if isinstance(detected, datetime):
-        month = detected.month
-        hour = detected.hour
+    if detected_at:
+        month = detected_at.month
+        hour = detected_at.hour
     season = (
         "monsoon" if 6 <= month <= 9 else "post-monsoon" if month in (10, 11) else "winter" if month in (12, 1, 2) else "summer"
     )
@@ -492,6 +495,34 @@ def _snippet(text: str, query_terms: set[str], width: int = 280) -> str:
     return ("…" if start else "") + body[start:end].strip() + ("…" if end < len(body) else "")
 
 
+def _promote_playbook(
+    results: list[dict[str, Any]],
+    scored: list[dict[str, Any]],
+    min_score: float,
+) -> list[dict[str, Any]]:
+    """Keep one playbook in the evidence, without dropping stronger evidence.
+
+    A playbook has no cell or city, so it loses the spatial and city signals
+    and starts below incidents. It earns a place when it clears the floor and
+    is at least half the best result. It takes the last slot only when it is
+    at least as strong as the result it replaces.
+    """
+    playbook = next(
+        (
+            item
+            for item in scored
+            if item["sourceType"] == "municipal_playbook"
+            and item["score"] >= min_score
+            and results
+            and item["score"] >= 0.5 * results[0]["score"]
+        ),
+        None,
+    )
+    if playbook and playbook["score"] >= results[-1]["score"]:
+        results[-1] = playbook
+    return results
+
+
 def _diversify(scored: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
     """Keep the best evidence, not six copies of one incident.
 
@@ -608,15 +639,7 @@ def retrieve(
         results = _diversify(scored, min(3, limit))
         weak = True
     elif not any(item["sourceType"] == "municipal_playbook" for item in results):
-        # A matching playbook is the part of the evidence an operator can act
-        # on, so keep one when it is close to the best incident. It is read
-        # from every scored document, because a playbook has no cell or city
-        # and so starts below incidents on the spatial signals.
-        playbook = next(
-            (item for item in scored if item["sourceType"] == "municipal_playbook"), None
-        )
-        if playbook and results and playbook["score"] >= 0.5 * results[0]["score"]:
-            results[-1] = playbook
+        _promote_playbook(results, scored, min_score)
     return {
         "h3Index": h3_index,
         "query": query_text,

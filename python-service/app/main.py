@@ -233,8 +233,8 @@ def cell_retrieve(
     q: str | None = Query(None, max_length=500),
     k: int = Query(6, ge=1, le=12),
 ) -> dict[str, Any]:
-    require_cell(h3_index)
-    return retrieve(h3_index, query=q, k=k)
+    cell = require_cell(h3_index)
+    return retrieve(h3_index, query=q, k=k, city_code=cell.get("cityCode"))
 
 
 @app.get("/v1/cells/{h3_index}/intelligence")
@@ -257,7 +257,7 @@ def cell_intelligence(h3_index: str) -> dict[str, Any]:
         "memory": memory,
         "multiResolution": multi_resolution(h3_index),
         "graph": graph_analysis(h3_index, rings=2),
-        "retrieval": retrieve(h3_index, query=query, k=6),
+        "retrieval": retrieve(h3_index, query=query, k=6, city_code=cell.get("cityCode")),
         "dataQuality": telemetry_quality(h3_index=h3_index),
         "latestRuns": latest_runs(h3_index, 3),
         "generatedAt": datetime.now(timezone.utc).isoformat(),

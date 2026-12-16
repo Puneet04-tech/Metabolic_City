@@ -90,6 +90,24 @@ class FakeCollection:
         raise AssertionError("The retrieval test must not write to the corpus.")
 
 
+class FakeWritableCollection(FakeCollection):
+    """A collection that accepts updates, for the persist test."""
+
+    def update_one(self, query, update, upsert=False):
+        self.writes.append(("update_one", update))
+        for index, document in enumerate(self.documents):
+            if all(document.get(key) == value for key, value in (query or {}).items()):
+                merged = dict(document)
+                merged.update(update.get("$set", {}))
+                self.documents[index] = merged
+                return
+        if upsert:
+            merged = dict(update.get("$setOnInsert", {}))
+            merged.update(update.get("$set", {}))
+            merged.update(query or {})
+            self.documents.append(merged)
+
+
 class FakeDatabase:
     def __init__(self, documents: list[dict], cells: list[dict]) -> None:
         self.knowledge_documents = FakeCollection(documents)
@@ -268,6 +286,53 @@ class RetrievalRankingTest(unittest.TestCase):
         self.assertEqual(response["excluded"], 1)
         self.assertNotIn("bad-vector", [item["docId"] for item in response["results"]])
 
+    def test_incident_document_reads_season_and_hour_from_an_iso_date(self) -> None:
+        document = rag._incident_document(
+            {
+                "_id": "iso",
+                "h3Index": QUERY_CELL,
+                "cityCode": BHOPAL,
+                "status": "RESOLVED",
+                "detectedAt": "2026-07-15T14:30:00Z",
+                "action": {},
+            }
+        )
+        self.assertEqual(document["season"], "monsoon")
+        self.assertEqual(document["hour"], 14)
+
+    def test_playbook_does_not_replace_a_stronger_incident(self) -> None:
+        results = [
+            {"docId": "incident-1", "sourceType": "historical_incident", "score": 0.9},
+            {"docId": "incident-2", "sourceType": "historical_incident", "score": 0.8},
+        ]
+        scored = results + [
+            {"docId": "sop", "sourceType": "municipal_playbook", "score": 0.55}
+        ]
+        kept = rag._promote_playbook(list(results), scored, rag.MIN_SCORE)
+        self.assertEqual([item["docId"] for item in kept], ["incident-1", "incident-2"])
+
+    def test_playbook_replaces_the_weakest_result_when_it_is_stronger(self) -> None:
+        results = [
+            {"docId": "incident-1", "sourceType": "historical_incident", "score": 0.9},
+            {"docId": "incident-2", "sourceType": "historical_incident", "score": 0.4},
+        ]
+        scored = results + [
+            {"docId": "sop", "sourceType": "municipal_playbook", "score": 0.6}
+        ]
+        kept = rag._promote_playbook(list(results), scored, rag.MIN_SCORE)
+        self.assertEqual([item["docId"] for item in kept], ["incident-1", "sop"])
+
+    def test_playbook_below_the_floor_is_not_promoted(self) -> None:
+        results = [
+            {"docId": "incident-1", "sourceType": "historical_incident", "score": 0.9},
+            {"docId": "incident-2", "sourceType": "historical_incident", "score": 0.3},
+        ]
+        scored = results + [
+            {"docId": "sop", "sourceType": "municipal_playbook", "score": 0.2}
+        ]
+        kept = rag._promote_playbook(list(results), scored, rag.MIN_SCORE)
+        self.assertEqual([item["docId"] for item in kept], ["incident-1", "incident-2"])
+
     def test_a_vector_from_another_model_loses_its_semantic_signal(self) -> None:
         document = self.documents[0]
         document["embeddingProvider"] = "openai"
@@ -275,6 +340,47 @@ class RetrievalRankingTest(unittest.TestCase):
         self.assertEqual(response["modelMismatch"], 1)
         scored = next(item for item in response["results"] if item["docId"] == document["docId"])
         self.assertEqual(scored["semanticScore"], 0.0)
+
+
+class PersistDocumentTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.collection = FakeWritableCollection()
+        self.patch = unittest.mock.patch.object(
+            rag, "db", lambda: type("Db", (), {"knowledge_documents": self.collection})()
+        )
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+        self.document = {
+            "docId": "doc-1",
+            "title": "Flood response",
+            "text": "Dewatering pump and drainage squad.",
+        }
+
+    def test_first_persist_embeds_and_stores_the_provider(self) -> None:
+        _, embedded = rag._persist_document(dict(self.document))
+        self.assertTrue(embedded)
+        stored = self.collection.documents[0]
+        self.assertEqual(stored["embeddingProvider"], "local-hashed")
+        self.assertEqual(stored["embeddingDimensions"], rag.DIMENSIONS)
+        self.assertIn("textHash", stored)
+
+    def test_unchanged_text_and_model_reuses_the_stored_vector(self) -> None:
+        rag._persist_document(dict(self.document))
+        _, embedded = rag._persist_document(dict(self.document))
+        self.assertFalse(embedded)
+        self.assertEqual(len(self.collection.documents), 1)
+
+    def test_changed_text_embeds_again(self) -> None:
+        rag._persist_document(dict(self.document))
+        changed = {**self.document, "text": "Road closure after a collision."}
+        _, embedded = rag._persist_document(changed)
+        self.assertTrue(embedded)
+        self.assertEqual(len(self.collection.documents), 1)
+
+    def test_force_embeds_again(self) -> None:
+        rag._persist_document(dict(self.document))
+        _, embedded = rag._persist_document(dict(self.document), force=True)
+        self.assertTrue(embedded)
 
 
 class SignalUnitTest(unittest.TestCase):

@@ -146,7 +146,12 @@ router.post(
 
 router.post(
   '/incidents/:incidentId/agents',
-  forward(async (req) => callService(`/v1/incidents/${encodeURIComponent(req.params.incidentId)}/agents`, { method: 'POST' }))
+  forward(async (req) =>
+    callService(`/v1/incidents/${encodeURIComponent(req.params.incidentId)}/agents`, {
+      method: 'POST',
+      query: { act: req.query.act ?? req.body?.act },
+    })
+  )
 );
 
 router.get(
