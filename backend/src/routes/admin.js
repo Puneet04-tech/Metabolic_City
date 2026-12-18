@@ -6,7 +6,7 @@ import { SpatialCell } from '../models/SpatialCell.js';
 import { classifyRiskLevel, getActiveWeights, getRiskThreshold, recalculateAllActiveCells } from '../engine/risk.js';
 import { User } from '../models/User.js';
 import { AuditLog } from '../models/AuditLog.js';
-import { isSameCity } from '../services/cityConfig.js';
+import { isSameCity, getCityCodeVariants } from '../services/cityConfig.js';
 import { auditScope } from '../utils/cityScope.js';
 
 const router = express.Router();
@@ -152,7 +152,7 @@ router.post('/recalculate-all', protect, authorize('admin'), async (req, res, ne
 router.get('/users', protect, authorize('admin'), async (req, res, next) => {
   try {
     const query = {};
-    if (req.user.cityCode) query.cityCode = req.user.cityCode;
+    if (req.user.cityCode) query.cityCode = { $in: getCityCodeVariants(req.user.cityCode) };
     const users = await User.find(query);
     return res.json({ users: users.map(({ password, ...user }) => user) });
   } catch (error) {

@@ -4,6 +4,7 @@ import { AuditLog } from '../models/AuditLog.js';
 import { sendSms } from './sms.js';
 import { sendEmail } from './email.js';
 import { getRiskThreshold } from '../engine/risk.js';
+import { getCityCodeVariants } from './cityConfig.js';
 import { broadcastIncident } from '../engine/stream.js';
 
 let timer = null;
@@ -26,10 +27,15 @@ export async function evaluateEscalations() {
 
     if (!unhandledIncidents.length) return;
 
-    const managers = await User.find({ role: 'administrator', active: true });
+    const allManagers = await User.find({ role: 'administrator', active: true });
 
     for (const incident of unhandledIncidents) {
-      const text = `[METABOLIC CITY ESCALATION] Critical incident at H3 cell ${incident.h3Index} (Risk: ${incident.riskScore.toFixed(
+      const cityVariants = getCityCodeVariants(incident.cityCode);
+      const managers = cityVariants.length
+        ? allManagers.filter((manager) => cityVariants.includes(manager.cityCode))
+        : allManagers;
+      const risk = Number(incident.riskScore || 0);
+      const text = `[METABOLIC CITY ESCALATION] Critical incident at H3 cell ${incident.h3Index} (Risk: ${risk.toFixed(
         1
       )}/10) unacknowledged for ${escalationTimeoutMinutes}+ min. Immediate administrative intervention required.`;
 

@@ -1,4 +1,4 @@
-import h3 from 'h3-js';
+import * as h3 from 'h3-js';
 import { SpatialCell } from '../models/SpatialCell.js';
 
 /**
@@ -32,8 +32,8 @@ async function getCellRisk(h3Index) {
  * Get neighborhood risk (resolution 6)
  */
 async function getNeighborhoodRisk(h3Index) {
-  const parentH3 = h3.h3ToParent(h3Index, 6);
-  const children = h3.h3ToChildren(parentH3, 8);
+  const parentH3 = h3.cellToParent(h3Index, 6);
+  const children = h3.cellToChildren(parentH3, 8);
   
   const cells = await SpatialCell.find({ h3Index: { $in: children } });
   const avgRisk = cells.length > 0 
@@ -52,8 +52,8 @@ async function getNeighborhoodRisk(h3Index) {
  * Get city risk (resolution 4)
  */
 async function getCityRisk(h3Index) {
-  const parentH3 = h3.h3ToParent(h3Index, 4);
-  const children = h3.h3ToChildren(parentH3, 8);
+  const parentH3 = h3.cellToParent(h3Index, 4);
+  const children = h3.cellToChildren(parentH3, 8);
   
   const cells = await SpatialCell.find({ h3Index: { $in: children } });
   const avgRisk = cells.length > 0 
@@ -76,7 +76,7 @@ export async function getNeighborAwareRisk(h3Index) {
   const cell = await SpatialCell.findOne({ h3Index });
   if (!cell) return null;
   
-  const neighbors = h3.kRing(h3Index, 1); // 1-ring neighbors
+  const neighbors = h3.gridDisk(h3Index, 1).filter((index) => index !== h3Index);
   const neighborCells = await SpatialCell.find({ h3Index: { $in: neighbors } });
   
   const avgNeighborRisk = neighborCells.length > 0
@@ -219,8 +219,8 @@ function getRecommendation(trend, volatility) {
  */
 function getRiskLevel(risk) {
   if (risk >= 7) return 'CRITICAL';
-  if (risk >= 4) return 'HIGH';
-  if (risk >= 2) return 'MODERATE';
+  if (risk >= 5) return 'HIGH';
+  if (risk >= 3) return 'MODERATE';
   return 'LOW';
 }
 
@@ -250,7 +250,7 @@ export async function calculateSpatialAutocorrelation(h3Index) {
   const cell = await SpatialCell.findOne({ h3Index });
   if (!cell) return null;
   
-  const neighbors = h3.kRing(h3Index, 1);
+  const neighbors = h3.gridDisk(h3Index, 1).filter((index) => index !== h3Index);
   const neighborCells = await SpatialCell.find({ h3Index: { $in: neighbors } });
   
   if (neighborCells.length === 0) return { h3Index, moransI: 0, interpretation: 'no-neighbors' };
@@ -271,10 +271,11 @@ export async function calculateSpatialAutocorrelation(h3Index) {
     denominator += Math.pow(risks[i] - mean, 2);
   }
   
-  const moransI = numerator / denominator;
+  const moransI = denominator > 0 ? numerator / denominator : 0;
   
   let interpretation;
-  if (moransI > 0.3) interpretation = 'positive-autocorrelation-clustering';
+  if (denominator === 0) interpretation = 'no-variation';
+  else if (moransI > 0.3) interpretation = 'positive-autocorrelation-clustering';
   else if (moransI < -0.3) interpretation = 'negative-autocorrelation-dispersion';
   else interpretation = 'random-spatial-pattern';
   

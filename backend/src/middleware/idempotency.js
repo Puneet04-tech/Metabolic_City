@@ -61,9 +61,12 @@ export function idempotencyMiddleware(req, res, next) {
       // Store original send to capture response
       const originalSend = res.send;
       const originalJson = res.json;
+      let stored = false;
 
-      // Override json to capture response
-      res.json = function(data) {
+      // res.json calls res.send internally, so store the response only once.
+      const storeResponse = (data) => {
+        if (stored) return;
+        stored = true;
         const cachedResponse = {
           key: cacheKey,
           endpoint: req.path,
@@ -72,31 +75,20 @@ export function idempotencyMiddleware(req, res, next) {
           response: data,
           statusCode: res.statusCode,
         };
-
-        // Store response asynchronously
         IdempotencyKey.create(cachedResponse).catch((err) => {
           console.error('[Idempotency] Failed to cache response:', err.message);
         });
+      };
 
+      // Override json to capture response
+      res.json = function(data) {
+        storeResponse(data);
         return originalJson.call(this, data);
       };
 
       // Override send to capture response
       res.send = function(data) {
-        const cachedResponse = {
-          key: cacheKey,
-          endpoint: req.path,
-          method: req.method,
-          params: req.params,
-          response: data,
-          statusCode: res.statusCode,
-        };
-
-        // Store response asynchronously
-        IdempotencyKey.create(cachedResponse).catch((err) => {
-          console.error('[Idempotency] Failed to cache response:', err.message);
-        });
-
+        storeResponse(data);
         return originalSend.call(this, data);
       };
 

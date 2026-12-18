@@ -8,6 +8,17 @@ dotenv.config();
 // Cache configuration
 const WEATHER_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes cache
 const weatherCache = new Map();
+const WEATHER_FETCH_TIMEOUT_MS = 15000;
+
+async function fetchWithTimeout(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WEATHER_FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Get cached weather data if still valid
@@ -55,10 +66,17 @@ async function fetchFromOpenMeteo(lat, lon) {
     longitude: String(lon),
     current: 'temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m',
     hourly: 'visibility',
+    wind_speed_unit: 'ms',
     timezone: 'auto',
   });
 
-  const response = await fetch(`${url}?${params}`);
+  const limit = Number(process.env.OPENMETEO_MONTHLY_LIMIT ?? 8000);
+  const budget = await consumeBudget('open-meteo', 1, limit);
+  if (!budget.allowed) {
+    throw new Error('Open-Meteo monthly request budget is used up');
+  }
+
+  const response = await fetchWithTimeout(`${url}?${params}`);
   if (!response.ok) {
     throw new Error(`Open-Meteo API returned ${response.status}`);
   }
@@ -83,7 +101,7 @@ async function fetchFromOpenWeatherMap(lat, lon, apiKey) {
     units: 'metric',
   });
 
-  const response = await fetch(`${url}?${params}`);
+  const response = await fetchWithTimeout(`${url}?${params}`);
   if (!response.ok) {
     throw new Error(`OpenWeatherMap API returned ${response.status}`);
   }
@@ -123,7 +141,7 @@ async function fetchFromWeatherAPI(lat, lon, apiKey) {
     aqi: 'no',
   });
 
-  const response = await fetch(`${url}?${params}`);
+  const response = await fetchWithTimeout(`${url}?${params}`);
   if (!response.ok) {
     throw new Error(`WeatherAPI returned ${response.status}`);
   }
@@ -153,7 +171,7 @@ async function fetchFromWeatherAPI(lat, lon, apiKey) {
  */
 async function fetchFromWttrIn(lat, lon) {
   const url = `https://wttr.in/${lat},${lon}?format=j1`;
-  const response = await fetch(url);
+  const response = await fetchWithTimeout(url);
   if (!response.ok) {
     throw new Error(`wttr.in returned ${response.status}`);
   }
@@ -216,7 +234,13 @@ async function fetchWeatherWithFallback(lat, lon, cityName) {
   });
 
   // Reorder based on primary provider setting
-  if (primaryProvider === 'openweathermap' && process.env.OPENWEATHERMAP_API_KEY) {
+  if (primaryProvider === 'openmeteo') {
+    const openMeteo = providers.find(p => p.name === 'Open-Meteo');
+    if (openMeteo) {
+      providers.splice(providers.indexOf(openMeteo), 1);
+      providers.unshift(openMeteo);
+    }
+  } else if (primaryProvider === 'openweathermap' && process.env.OPENWEATHERMAP_API_KEY) {
     const owm = providers.find(p => p.name === 'OpenWeatherMap');
     if (owm) {
       providers.splice(providers.indexOf(owm), 1);

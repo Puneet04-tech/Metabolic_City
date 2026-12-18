@@ -12,6 +12,7 @@ import { buildEventIdentity } from '../services/eventProvenance.js';
 import { rateLimit } from 'express-rate-limit';
 import { addTelemetryEvent } from '../queues/telemetryQueue.js';
 import { safeUrl } from '../middleware/security.js';
+import { cityScope } from '../utils/cityScope.js';
 
 const router = express.Router();
 
@@ -323,7 +324,7 @@ router.get(
   async (req, res, next) => {
     try {
       const limit = Math.min(Number(req.query.limit) || 50, 500);
-      const filter = {};
+      const filter = { ...cityScope(req.user) };
 
       if (req.query.sourceType) filter.sourceType = req.query.sourceType;
       if (req.query.h3Index) filter.h3Index = req.query.h3Index;
@@ -345,13 +346,14 @@ router.get(
 router.get('/stats', protect, authorize('operator', 'admin'), async (req, res, next) => {
   try {
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const match = { observedAt: { $gte: oneDayAgo }, ...cityScope(req.user) };
     const [countsBySource, deadLetterCount, totalEvents] = await Promise.all([
       TelemetryEvent.aggregate([
-        { $match: { observedAt: { $gte: oneDayAgo } } },
+        { $match: match },
         { $group: { _id: '$sourceType', count: { $sum: 1 } } },
       ]),
       DeadLetterMessage.countDocuments({ receivedAt: { $gte: oneDayAgo } }),
-      TelemetryEvent.countDocuments({ observedAt: { $gte: oneDayAgo } }),
+      TelemetryEvent.countDocuments(match),
     ]);
 
     return res.json({

@@ -260,7 +260,7 @@ export async function runDataPipeline() {
         failedCities.push(cityName);
         continue;
       }
-      if (weather.synthetic && !process.env.WEATHER_SYNTHETIC_FALLBACK_ENABLED) {
+      if (weather.synthetic && process.env.WEATHER_SYNTHETIC_FALLBACK_ENABLED === 'false') {
         console.log(`  Skipping ${cityName} - synthetic data not allowed (fallback disabled)`);
         failedCities.push(cityName);
         continue;
@@ -374,9 +374,7 @@ export async function runDataPipeline() {
             console.log(
               `  ${cityName}: no traffic budget left this month, keeping the last readings`
             );
-            continue;
-          }
-
+          } else {
           const traffic = await fetchCityTraffic(cityName, { maxProbes: probes, offset });
           allTelemetryEvents.push(...traffic.events);
 
@@ -413,6 +411,7 @@ export async function runDataPipeline() {
             `  ${cityName}: ${traffic.events.length} real road speed readings from ${attempted} probes ` +
               `(${failed} failed) and ${incidentCount} real incidents${reason}`
           );
+          }
         }
       } else {
         console.log(

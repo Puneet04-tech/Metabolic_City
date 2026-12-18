@@ -328,7 +328,6 @@ export async function getForecastAccuracy({ hours = 24, cityCode = null } = {}) 
       'The historical baseline is persistence on stored cell history, not the live model. ' +
       'Live points are scored against effective risk (composite or live alert, whichever is higher). ' +
       'Event skill counts snapshots that predicted the threshold and whether a verified target reached it. ' +
-      'The historical baseline is persistence on stored cell history, not the live model. ' +
       'None of these measure whether a disaster occurred.',
   };
 }

@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import { body } from 'express-validator';
 import { protect, authorize } from '../middleware/auth.js';
 import { Incident } from '../models/Incident.js';
@@ -64,7 +65,7 @@ router.post('/sync', protect, authorize('field', 'admin'), async (req, res, next
     for (const update of updates) {
       const { clientId, incidentId, status, resolutionNote, resolutionPhotoUrl, latitude, longitude } = update;
 
-      if (!incidentId || !allowedStatuses.includes(status)) {
+      if (!incidentId || !mongoose.isValidObjectId(incidentId) || !allowedStatuses.includes(status)) {
         results.push({
           clientId,
           incidentId,
@@ -86,8 +87,14 @@ router.post('/sync', protect, authorize('field', 'admin'), async (req, res, next
           const photo = safeUrl(resolutionPhotoUrl);
           if (photo) fields.resolutionPhotoUrl = photo;
         }
-        if (Number.isFinite(Number(latitude))) fields.resolutionLatitude = Number(latitude);
-        if (Number.isFinite(Number(longitude))) fields.resolutionLongitude = Number(longitude);
+        const hasLatitude = latitude !== null && latitude !== '' && Number.isFinite(Number(latitude));
+        const hasLongitude = longitude !== null && longitude !== '' && Number.isFinite(Number(longitude));
+        if (hasLatitude && Number(latitude) >= -90 && Number(latitude) <= 90) {
+          fields.resolutionLatitude = Number(latitude);
+        }
+        if (hasLongitude && Number(longitude) >= -180 && Number(longitude) <= 180) {
+          fields.resolutionLongitude = Number(longitude);
+        }
       }
 
       const incident = await Incident.findOneAndUpdate(

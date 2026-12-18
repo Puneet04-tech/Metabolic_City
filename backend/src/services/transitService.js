@@ -210,10 +210,13 @@ export function generateTransitTelemetryEvents(cityName, weatherData, count = 20
     const vehicle = transitData.vehicles[Math.floor(random() * transitData.vehicles.length)];
     if (!vehicle) break;
 
+    const h3Index = vehicle.h3Index || getH3Index(vehicle.latitude, vehicle.longitude);
+    if (!h3Index) continue;
+
     const timeOffset = i * 2 * 60 * 1000; // Every 2 minutes
 
     events.push({
-      h3Index: vehicle.h3Index || getH3Index(vehicle.latitude, vehicle.longitude) || '8a283084dcb7fff',
+      h3Index,
       sourceType: 'GTFS_TRANSIT',
       cityCode: city.code,
       latitude: vehicle.latitude,

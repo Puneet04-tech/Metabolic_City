@@ -248,8 +248,7 @@ def cell_intelligence(h3_index: str) -> dict[str, Any]:
         for part in (
             " ".join(context.get("streets") or []),
             context.get("waterway"),
-            " ".join(alert.get("title") for alert in alerts[:3]),
-            f"risk {cell.get('compositeRisk')}",
+            " ".join(str(alert.get("title") or "") for alert in alerts[:3]),
         )
     )
     return {

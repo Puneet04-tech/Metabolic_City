@@ -40,7 +40,7 @@ export async function createBackup(backupName = null) {
     
     for (const [name, collection] of Object.entries(collections)) {
       console.log(`[Backup] Backing up collection: ${name}`);
-      const docs = await collection.find({}).lean();
+      const docs = await collection.find({}).toArray();
       backupData[name] = docs;
     }
     
@@ -179,12 +179,16 @@ export async function verifyBackup(backupPath) {
       }
       
       // Validate document structure
-      for (const doc of docs) {
-        try {
-          await collection.validateOne(doc);
-        } catch (error) {
-          verification.errors.push(`Invalid document in ${collectionName}: ${error.message}`);
-          verification.valid = false;
+      if (!Array.isArray(docs)) {
+        verification.errors.push(`Collection ${collectionName} is not an array of documents`);
+        verification.valid = false;
+      } else {
+        for (const doc of docs) {
+          if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+            verification.errors.push(`Invalid document in ${collectionName}: document is not an object`);
+            verification.valid = false;
+            break;
+          }
         }
       }
       

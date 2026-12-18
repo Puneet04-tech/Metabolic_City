@@ -9,6 +9,7 @@ import { synthesizeAction } from '../services/actionSynthesizer.js';
 import { sendSms } from '../services/sms.js';
 import { sendEmail } from '../services/email.js';
 import { broadcastIncident } from '../engine/stream.js';
+import { getCityCodeVariants } from '../services/cityConfig.js';
 
 const router = express.Router();
 
@@ -95,7 +96,10 @@ async function handleDispatch(body) {
     if (crew && (crew.role !== 'field_crew' || crew.active === false)) crew = null;
   }
   if (!crew) {
-    const fallback = await User.findOne({ role: 'field_crew', active: true, cityCode: { $in: [cell.cityCode] } });
+    const crewCities = getCityCodeVariants(cell.cityCode);
+    const fallback = crewCities.length
+      ? await User.findOne({ role: 'field_crew', active: true, cityCode: { $in: crewCities } })
+      : null;
     crew = fallback || (await User.findOne({ role: 'field_crew', active: true }));
   }
   if (!crew) {
@@ -179,7 +183,11 @@ async function handleEscalate(body) {
     { returnDocument: 'after' }
   ).lean();
 
-  const managers = await User.find({ role: 'administrator', active: true });
+  const allManagers = await User.find({ role: 'administrator', active: true });
+  const cityVariants = getCityCodeVariants(incident.cityCode);
+  const managers = cityVariants.length
+    ? allManagers.filter((manager) => cityVariants.includes(manager.cityCode))
+    : allManagers;
   const smsResults = [];
   const emailResults = [];
   const text = `[METABOLIC CITY ESCALATION] Agent escalated incident at H3 ${incident.h3Index} (Risk: ${Number(incident.riskScore || 0).toFixed(1)}/10). Status was ${incident.status}.`;

@@ -280,11 +280,11 @@ export async function fetchCityIncidents(cityName, { maxProbes = 25, offset = 0 
   const left = await remainingBudget(INCIDENT_PROVIDER, INCIDENT_MONTHLY_LIMIT);
   if (left <= 0) return { events: [] };
 
-  const budget = await consumeBudget(INCIDENT_PROVIDER, 1, INCIDENT_MONTHLY_LIMIT);
-  if (!budget.allowed) return { events: [] };
-
   const probes = await selectTrafficProbes(cityName, Math.min(maxProbes, left), offset);
   if (!probes.length) return { events: [] };
+
+  const budget = await consumeBudget(INCIDENT_PROVIDER, 1, INCIDENT_MONTHLY_LIMIT);
+  if (!budget.allowed) return { events: [] };
 
   // Incidents are reported where they are, which can sit just outside the
   // city's watched cells. They are attributed to the nearest cell the city

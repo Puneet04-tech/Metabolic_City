@@ -101,7 +101,7 @@ def _incident_category(
             (cell.get("context") or {}).get("streets"),
             (cell.get("context") or {}).get("waterway"),
             [alert.get("title") for alert in live_alerts],
-            (incident or {}).get("action", {}).get("actionNarrative") if incident else "",
+            ((incident or {}).get("action") or {}).get("actionNarrative") if incident else "",
         )
     ).lower()
     if any(word in text for word in ("flood", "water", "drain", "rain", "ponding", "nallah")):
@@ -254,6 +254,11 @@ def _playbook_resources(
     composite = _number(cell.get("compositeRisk"))
     alert = _number(alert_severity)
     forecast = _number(cell.get("forecastRisk"))
+    if not forecast:
+        forecast = max(
+            (_number(point.get("risk")) for point in (cell.get("forecast") or {}).get("points") or []),
+            default=0.0,
+        )
     # Severity follows the strongest live signal, so a 9/10 road-closure alert
     # in an otherwise quiet cell still earns a real response instead of the
     # inspection crew meant for a quiet cell.

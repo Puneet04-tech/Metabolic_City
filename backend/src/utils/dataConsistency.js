@@ -148,6 +148,9 @@ export class IncidentDispatchSaga {
   }
 
   async updateIncidentStatus() {
+    const existing = await Incident.findById(this.incidentId);
+    if (!existing) throw new Error('Incident not found for dispatch saga.');
+    const previousStatus = existing.status;
     const incident = await Incident.findByIdAndUpdate(
       this.incidentId,
       { status: 'DISPATCHED', ...this.dispatchData },
@@ -156,13 +159,15 @@ export class IncidentDispatchSaga {
     
     this.compensatingActions.push({
       action: 'revertIncidentStatus',
-      data: { status: incident.status },
+      data: { status: previousStatus },
     });
     
     return incident;
   }
 
   async updateCellRisk() {
+    const existing = await SpatialCell.findOne({ h3Index: this.dispatchData.h3Index }).lean();
+    const previousRiskLevel = existing?.riskLevel;
     await SpatialCell.updateOne(
       { h3Index: this.dispatchData.h3Index },
       { riskLevel: 'CRITICAL', lastUpdated: new Date() }
@@ -171,6 +176,7 @@ export class IncidentDispatchSaga {
     this.compensatingActions.push({
       action: 'revertCellRisk',
       h3Index: this.dispatchData.h3Index,
+      previousRiskLevel,
     });
   }
 
@@ -197,7 +203,10 @@ export class IncidentDispatchSaga {
         if (action.action === 'revertCellRisk') {
           await SpatialCell.updateOne(
             { h3Index: action.h3Index },
-            { lastUpdated: new Date() }
+            {
+              ...(action.previousRiskLevel ? { riskLevel: action.previousRiskLevel } : {}),
+              lastUpdated: new Date(),
+            }
           );
         }
       } catch (error) {
@@ -228,8 +237,8 @@ export class IncidentReadModel {
       timeToResolution: incident.resolvedAt
         ? new Date(incident.resolvedAt) - new Date(incident.createdAt)
         : null,
-      isOverdue: incident.status !== 'RESOLVED' && incident.resolvedAt 
-        ? new Date() > new Date(incident.resolvedAt)
+      isOverdue: incident.status !== 'RESOLVED' && Boolean(incident.dispatchedAt)
+        ? Date.now() - new Date(incident.dispatchedAt).getTime() > 60 * 60 * 1000
         : false,
     };
     
@@ -251,8 +260,8 @@ export class IncidentReadModel {
         timeToResolution: incident.resolvedAt
           ? new Date(incident.resolvedAt) - new Date(incident.createdAt)
           : null,
-        isOverdue: incident.status !== 'RESOLVED' && incident.resolvedAt
-          ? new Date() > new Date(incident.resolvedAt)
+        isOverdue: incident.status !== 'RESOLVED' && Boolean(incident.dispatchedAt)
+          ? Date.now() - new Date(incident.dispatchedAt).getTime() > 60 * 60 * 1000
           : false,
       },
     }));

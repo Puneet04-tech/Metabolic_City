@@ -89,7 +89,7 @@ def _resource_history(incidents: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "incidentId": incident.get("incidentId"),
                 }
             )
-    return resources[-80:]
+    return resources[:80]
 
 
 def _pearson(left: list[float], right: list[float]) -> float:
