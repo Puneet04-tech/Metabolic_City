@@ -316,6 +316,13 @@ class TrainingTest(unittest.TestCase):
     def test_it_reports_a_separate_test_window_that_beats_base(self) -> None:
         self.assertEqual(self.result["testSampleCount"], 48)
         self.assertLess(self.result["testMae"], self.result["baselineTestMae"])
+        self.assertEqual(self.result["snapshotCount"], 80)
+        self.assertEqual(self.result["validationWindow"]["points"], 48)
+        self.assertEqual(self.result["validationWindow"]["snapshots"], 16)
+        self.assertEqual(self.result["testWindow"]["points"], 48)
+        self.assertEqual(self.result["testWindow"]["snapshots"], 16)
+        self.assertIsNotNone(self.result["testWindow"]["startAt"])
+        self.assertIsNotNone(self.result["testWindow"]["endAt"])
 
     def test_it_rejects_a_window_where_the_base_forecast_is_already_perfect(self) -> None:
         snapshots = _signal_snapshots(80)
@@ -419,6 +426,17 @@ class StoreTest(unittest.TestCase):
         self.assertTrue(result["trained"])
         self.assertEqual(result["samples"], 240)
 
+    def test_train_and_store_rejects_a_second_run_while_training(self) -> None:
+        database = FakeDatabase(_signal_snapshots(80))
+        with unittest.mock.patch.object(forecast_ml, "db", lambda: database):
+            forecast_ml.TRAIN_LOCK.acquire()
+            try:
+                result = forecast_ml.train_and_store()
+            finally:
+                forecast_ml.TRAIN_LOCK.release()
+        self.assertFalse(result["trained"])
+        self.assertEqual(result["reason"], "training-in-progress")
+
     def test_model_status_reports_the_active_model_without_weights(self) -> None:
         document = {
             "_id": "m1",
@@ -439,6 +457,8 @@ class StoreTest(unittest.TestCase):
         self.assertTrue(status["active"])
         self.assertEqual(status["modelType"], "mlp")
         self.assertEqual(status["architecture"], "6->12->6->1")
+        self.assertFalse(status["gatePassed"])
+        self.assertTrue(status["stale"])
         self.assertNotIn("layers", status)
 
 

@@ -257,6 +257,17 @@ export function splitTrainingRows(rows) {
   return { train, validation, test };
 }
 
+function windowStats(rows) {
+  const snapshots = new Set(rows.map((row) => row.snapshot));
+  const times = rows.map((row) => row.snapshotAt || row.at || 0);
+  return {
+    points: rows.length,
+    snapshots: snapshots.size,
+    startAt: times.length ? new Date(Math.min(...times)).toISOString() : null,
+    endAt: times.length ? new Date(Math.max(...times)).toISOString() : null,
+  };
+}
+
 function calibratedRisk(base, features, coefficients, alpha) {
   const raw = features.reduce((sum, value, index) => sum + value * coefficients[index], 0);
   const correction = clamp(raw * alpha, -MAX_CORRECTION, MAX_CORRECTION);
@@ -381,9 +392,12 @@ export function trainCalibrationFromSnapshots(snapshots) {
   return {
     trained: true,
     samples: rows.length,
+    snapshotCount: new Set(rows.map((row) => row.snapshot)).size,
     trainSampleCount: trainRows.length,
     validationSampleCount: validationRows.length,
     testSampleCount: testRows.length,
+    validationWindow: windowStats(validationRows),
+    testWindow: windowStats(testRows),
     validationMae: round(modelMae),
     baselineValidationMae: round(baselineMae),
     testMae: round(testMae),
@@ -491,9 +505,12 @@ export async function trainForecastModel({ now = new Date(), preferMlp = true } 
     coefficients: result.coefficients,
     alpha: result.alpha,
     sampleCount: result.samples,
+    snapshotCount: result.snapshotCount,
     trainSampleCount: result.trainSampleCount,
     validationSampleCount: result.validationSampleCount,
     testSampleCount: result.testSampleCount,
+    validationWindow: result.validationWindow,
+    testWindow: result.testWindow,
     validationMae: result.validationMae,
     baselineValidationMae: result.baselineValidationMae,
     testMae: result.testMae,

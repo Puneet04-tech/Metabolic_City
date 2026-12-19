@@ -91,6 +91,12 @@ describe('forecast calibration model', () => {
     expect(result.testSampleCount).toBeGreaterThanOrEqual(5);
     expect(result.validationMae).toBeLessThan(result.baselineValidationMae);
     expect(result.testMae).toBeLessThan(result.baselineTestMae);
+    expect(result.snapshotCount).toBe(80);
+    expect(result.validationWindow.points).toBe(48);
+    expect(result.validationWindow.snapshots).toBe(16);
+    expect(result.testWindow.points).toBe(48);
+    expect(result.testWindow.snapshots).toBe(16);
+    expect(result.testWindow.startAt).toBeTruthy();
     expect(result.coefficients).toHaveLength(FEATURE_NAMES.length);
     expect(result.alpha).toBeGreaterThan(0);
     expect(result.alpha).toBeLessThan(1);

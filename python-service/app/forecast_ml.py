@@ -19,6 +19,7 @@ pass with the same weights and tanh activations.
 
 from __future__ import annotations
 
+import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -52,6 +53,8 @@ HUBER_DELTA = 0.1
 TRAINING_WINDOW_DAYS = 30
 FALLBACK_WINDOW_DAYS = 90
 TRAINING_SNAPSHOT_LIMIT = 3000
+STALE_MODEL_HOURS = 7 * 24
+TRAIN_LOCK = threading.Lock()
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -173,6 +176,21 @@ def split_rows_by_snapshot(
     if min(len(train_rows), len(validation_rows), len(test_rows)) < MIN_VALIDATION:
         return None
     return train_rows, validation_rows, test_rows
+
+
+def _window_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    snapshot_ids = {row.get("snapshot") for row in rows}
+    times = [row.get("snapshotAt") or row.get("at") or 0.0 for row in rows]
+    return {
+        "points": len(rows),
+        "snapshots": len(snapshot_ids),
+        "startAt": datetime.fromtimestamp(min(times), tz=timezone.utc).isoformat()
+        if times
+        else None,
+        "endAt": datetime.fromtimestamp(max(times), tz=timezone.utc).isoformat()
+        if times
+        else None,
+    }
 
 
 def _init_layers(rng: np.random.Generator, sizes: list[int]) -> list[list[np.ndarray]]:
@@ -416,9 +434,12 @@ def train_calibration_from_snapshots(
         "trained": True,
         "modelType": "mlp",
         "samples": len(rows),
+        "snapshotCount": len({row.get("snapshot") for row in rows}),
         "trainSampleCount": train_count,
         "validationSampleCount": len(validation_rows),
         "testSampleCount": len(test_rows),
+        "validationWindow": _window_stats(validation_rows),
+        "testWindow": _window_stats(test_rows),
         "validationMae": round(model_mae, 3),
         "baselineValidationMae": round(baseline_mae, 3),
         "testMae": round(test_mae, 3),
@@ -446,6 +467,19 @@ def _model_summary(document: dict[str, Any] | None) -> dict[str, Any]:
         if document.get("modelType") == "mlp" and hidden
         else "linear-ridge"
     )
+    trained_at = to_datetime(document.get("trainedAt"))
+    age_hours = None
+    if trained_at:
+        if trained_at.tzinfo is None:
+            trained_at = trained_at.replace(tzinfo=timezone.utc)
+        age_hours = max(0.0, (datetime.now(timezone.utc) - trained_at).total_seconds() / 3600.0)
+    test_mae = document.get("testMae")
+    baseline_test_mae = document.get("baselineTestMae")
+    gate_passed = bool(
+        test_mae is not None
+        and baseline_test_mae is not None
+        and _number(test_mae) < _number(baseline_test_mae) - 1e-9
+    )
     return {
         "active": True,
         "modelType": document.get("modelType") or "ridge",
@@ -453,11 +487,20 @@ def _model_summary(document: dict[str, Any] | None) -> dict[str, Any]:
         "modelVersion": document.get("modelVersion"),
         "loss": document.get("loss"),
         "trainedAt": document.get("trainedAt"),
+        "modelAgeHours": round(age_hours, 1) if age_hours is not None else None,
+        "stale": bool(age_hours is not None and age_hours > STALE_MODEL_HOURS),
+        "gatePassed": gate_passed,
         "samples": document.get("sampleCount"),
+        "snapshotCount": document.get("snapshotCount"),
+        "trainSampleCount": document.get("trainSampleCount"),
+        "validationSampleCount": document.get("validationSampleCount"),
+        "testSampleCount": document.get("testSampleCount"),
         "validationMae": document.get("validationMae"),
         "baselineValidationMae": document.get("baselineValidationMae"),
-        "testMae": document.get("testMae"),
-        "baselineTestMae": document.get("baselineTestMae"),
+        "testMae": test_mae,
+        "baselineTestMae": baseline_test_mae,
+        "validationWindow": document.get("validationWindow"),
+        "testWindow": document.get("testWindow"),
         "alpha": document.get("alpha"),
         "featureNames": document.get("featureNames") or FEATURE_NAMES,
         "hiddenUnits": hidden or None,
@@ -482,6 +525,15 @@ def model_status() -> dict[str, Any]:
 
 def train_and_store(now: datetime | None = None) -> dict[str, Any]:
     """Train from stored verified snapshots and save the active model."""
+    if not TRAIN_LOCK.acquire(blocking=False):
+        return {"trained": False, "reason": "training-in-progress", "samples": 0}
+    try:
+        return _train_and_store(now)
+    finally:
+        TRAIN_LOCK.release()
+
+
+def _train_and_store(now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
 
     def load_recent(days: int) -> list[dict[str, Any]]:
@@ -531,9 +583,12 @@ def train_and_store(now: datetime | None = None) -> dict[str, Any]:
         "loss": result.get("loss"),
         "l2": result["l2"],
         "sampleCount": result["samples"],
+        "snapshotCount": result["snapshotCount"],
         "trainSampleCount": result["trainSampleCount"],
         "validationSampleCount": result["validationSampleCount"],
         "testSampleCount": result["testSampleCount"],
+        "validationWindow": result["validationWindow"],
+        "testWindow": result["testWindow"],
         "validationMae": result["validationMae"],
         "baselineValidationMae": result["baselineValidationMae"],
         "testMae": result["testMae"],
