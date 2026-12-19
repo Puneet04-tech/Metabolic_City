@@ -2,6 +2,7 @@ import express from 'express';
 import { protect, authorize } from '../middleware/auth.js';
 import { listActiveCells } from '../engine/risk.js';
 import { addStreamClient } from '../engine/stream.js';
+import { cityCodesFor } from '../utils/cityScope.js';
 
 const router = express.Router();
 
@@ -14,7 +15,8 @@ router.get('/h3', protect, authorize('operator', 'field', 'admin'), async (req, 
       'X-Accel-Buffering': 'no',
     });
     res.flushHeaders();
-    res.write(`event: snapshot\ndata: ${JSON.stringify({ cells: await listActiveCells() })}\n\n`);
+    const cells = await listActiveCells({ cityCodes: cityCodesFor(req.user) });
+    res.write(`event: snapshot\ndata: ${JSON.stringify({ cells })}\n\n`);
     addStreamClient(res);
   } catch (error) {
     next(error);

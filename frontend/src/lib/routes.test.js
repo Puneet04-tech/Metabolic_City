@@ -81,6 +81,11 @@ describe('safeReturnTo', () => {
     expect(safeReturnTo('/signup')).toBeNull();
   });
 
+  it('rejects a backslash redirect and control characters', () => {
+    expect(safeReturnTo('/\\evil.example')).toBeNull();
+    expect(safeReturnTo('/operator\nSet-Cookie: x=1')).toBeNull();
+  });
+
   it('rejects a missing or non-string value', () => {
     expect(safeReturnTo(null)).toBeNull();
     expect(safeReturnTo(undefined)).toBeNull();

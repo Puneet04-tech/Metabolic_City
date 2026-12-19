@@ -91,7 +91,7 @@ export async function getNeighborAwareRisk(h3Index) {
     neighborCount: neighborCells.length,
     avgNeighborRisk,
     cascadeRisk,
-    adjustedRisk: cell.compositeRisk + (cascadeRisk * 0.2),
+    adjustedRisk: Math.max(0, Math.min(10, Number((cell.compositeRisk + cascadeRisk * 0.2).toFixed(2)))),
     riskFactors: {
       isolation: neighborCells.length === 0 ? 'high' : 'normal',
       neighborhoodPressure: avgNeighborRisk > 7 ? 'high' : 'normal',

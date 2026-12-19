@@ -85,9 +85,12 @@ export default function FieldTasks() {
       list.sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
       return list;
     }
+    const rankOf = (task) => {
+      const index = PRIORITY_ORDER.indexOf(task.action?.priority ?? task.priority);
+      return index === -1 ? PRIORITY_ORDER.length : index;
+    };
     list.sort((a, b) => {
-      const priority =
-        PRIORITY_ORDER.indexOf(a.task.priority) - PRIORITY_ORDER.indexOf(b.task.priority);
+      const priority = rankOf(a.task) - rankOf(b.task);
       if (priority) return priority;
       return new Date(b.task.detectedAt || 0) - new Date(a.task.detectedAt || 0);
     });

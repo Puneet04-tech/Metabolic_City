@@ -142,7 +142,10 @@ export const getNavItems = (role) => {
 /** Same-origin relative paths only, so `returnTo` can never redirect off-site. */
 export const safeReturnTo = (value) => {
   if (typeof value !== 'string') return null;
-  if (!value.startsWith('/') || value.startsWith('//')) return null;
+  // A relative path only: no scheme, no protocol-relative URL, no backslash
+  // that a browser may treat as a slash, and no control characters.
+  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return null;
+  if (/[\u0000-\u001f\u007f]/.test(value)) return null;
   if (value.startsWith('/login') || value.startsWith('/signup')) return null;
   return value;
 };

@@ -4,6 +4,7 @@ import { protect, authorize } from '../middleware/auth.js';
 import { getSourceHealth } from '../services/sourceHealth.js';
 import { getAlertSummary } from '../services/alertService.js';
 import { getForecastAccuracy } from '../services/forecastAudit.js';
+import { trainForecastModel } from '../services/forecastModel.js';
 import { getConnectionStats } from '../services/streamManager.js';
 import { streamClientCount } from '../engine/stream.js';
 import { cityCodesFor, isAdmin } from '../utils/cityScope.js';
@@ -41,6 +42,19 @@ router.get('/status', protect, authorize('operator', 'admin'), async (req, res, 
       alerts,
       sources,
     });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// POST /api/v1/system/forecast-train - Trigger forecast model training (admin)
+router.post('/forecast-train', protect, authorize('admin'), async (req, res, next) => {
+  try {
+    const result = await trainForecastModel();
+    if (!result.trained) {
+      return res.status(200).json({ trained: false, ...result });
+    }
+    return res.json({ trained: true, ...result });
   } catch (error) {
     return next(error);
   }

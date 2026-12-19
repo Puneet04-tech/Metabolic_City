@@ -1,5 +1,11 @@
 import { ForecastSnapshot } from '../models/ForecastSnapshot.js';
 import { SpatialCell } from '../models/SpatialCell.js';
+import { getActiveCalibration, maybeTrainForecastModel } from './forecastModel.js';
+import { getCityCodeVariants } from './cityConfig.js';
+
+/** Both city code families match the same municipality. */
+const cityQuery = (cityCode) =>
+  cityCode ? { cityCode: { $in: getCityCodeVariants(cityCode) } } : {};
 
 const BUCKET_MS = 10 * 60 * 1000;
 const MAX_TARGET_AGE_MS = 20 * 60 * 1000;
@@ -33,9 +39,11 @@ export async function recordForecastSnapshot(cell) {
     source: cell.forecast.source || 'trend+weather',
     alertSeverity: Math.max(0, ...(Array.isArray(cell.alerts) ? cell.alerts : []).map((alert) => Number(alert.severity) || 0)),
     modelVersion: cell.forecast.model || process.env.FORECAST_MODEL_VERSION || 'trend-weather-v1',
+    calibrationModel: cell.forecast.calibration?.modelVersion || null,
     points: points.map((point) => ({
       minutes: Number(point.minutes),
       at: new Date(point.at),
+      baseRisk: Number.isFinite(Number(point.baseRisk)) ? Number(point.baseRisk) : Number(point.risk),
       risk: Number(point.risk),
       mobility: Number(point.mobility),
       climate: Number(point.climate),
@@ -180,8 +188,7 @@ export function summarizeHistoryBaseline(cells) {
 
 export async function getHistoricalBaseline({ hours = 24, cityCode = null } = {}) {
   const since = new Date(Date.now() - Math.max(1, Number(hours)) * 60 * 60 * 1000);
-  const query = { lastUpdated: { $gte: since } };
-  if (cityCode) query.cityCode = cityCode;
+  const query = { lastUpdated: { $gte: since }, ...cityQuery(cityCode) };
   const cells = await SpatialCell.find(query, { history: 1, cityCode: 1 }).lean();
   return summarizeHistoryBaseline(cells);
 }
@@ -286,10 +293,10 @@ export async function getForecastAccuracy({ hours = 24, cityCode = null } = {}) 
   const query = {
     generatedAt: { $gte: since },
     'points.at': { $lte: new Date() },
+    ...cityQuery(cityCode),
   };
-  if (cityCode) query.cityCode = cityCode;
 
-  const latestQuery = cityCode ? { cityCode } : {};
+  const latestQuery = cityQuery(cityCode);
   const [snapshots, latestSnapshot, historicalBaseline] = await Promise.all([
     ForecastSnapshot.find(query).sort({ generatedAt: -1 }).lean(),
     ForecastSnapshot.findOne(latestQuery, { modelVersion: 1, generatedAt: 1 })
@@ -300,6 +307,7 @@ export async function getForecastAccuracy({ hours = 24, cityCode = null } = {}) 
   const points = snapshots.flatMap((snapshot) => snapshot.points || []);
   const scheduled = points.filter((point) => point.at && point.at <= new Date()).length;
   const summary = summarizeForecastPoints(points);
+  const activeCalibration = await getActiveCalibration();
 
   return {
     periodHours: Number(hours),
@@ -323,6 +331,19 @@ export async function getForecastAccuracy({ hours = 24, cityCode = null } = {}) 
       ).length,
     },
     historicalBaseline,
+    calibration: activeCalibration
+      ? {
+          modelVersion: activeCalibration.modelVersion,
+          modelType: activeCalibration.modelType || 'ridge',
+          hiddenUnits: activeCalibration.hiddenUnits || null,
+          trainedAt: activeCalibration.trainedAt,
+          samples: activeCalibration.sampleCount,
+          validationMae: activeCalibration.validationMae,
+          baselineValidationMae: activeCalibration.baselineValidationMae,
+          testMae: activeCalibration.testMae,
+          baselineTestMae: activeCalibration.baselineTestMae,
+        }
+      : null,
     note:
       'Live points compare the published forecast with the next cell snapshot near the target time. ' +
       'The historical baseline is persistence on stored cell history, not the live model. ' +
@@ -336,10 +357,13 @@ export function startForecastVerifier() {
   if (verifierTimer) return;
   const intervalMs = Number(process.env.FORECAST_VERIFY_INTERVAL_MS || 5 * 60 * 1000);
 
-  const run = () => {
-    verifyDueForecasts().catch((error) =>
-      console.error('[forecast] Verification run failed:', error.message)
-    );
+  const run = async () => {
+    try {
+      await verifyDueForecasts();
+      await maybeTrainForecastModel();
+    } catch (error) {
+      console.error('[forecast] Verification run failed:', error.message);
+    }
   };
 
   run();

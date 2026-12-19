@@ -301,6 +301,14 @@ router.patch(
         return res.status(404).json({ message: 'Incident not found.' });
       }
 
+      // A closed or overridden incident is not reopened by assigning a crew.
+      const ASSIGNABLE_STATUSES = ['APPROVED', 'DISPATCHED', 'ACKNOWLEDGED', 'ARRIVED', 'ESCALATED'];
+      if (!ASSIGNABLE_STATUSES.includes(existing.status)) {
+        return res.status(409).json({
+          message: `An incident with status ${existing.status} cannot be assigned.`,
+        });
+      }
+
       // A dispatch may only target a real, active crew account in the same
       // municipality. Without this, any ID could be marked as a destination.
       const crew = await User.findById(req.body.crewId);

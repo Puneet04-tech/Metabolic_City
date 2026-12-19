@@ -53,6 +53,11 @@ const spatialCellSchema = new mongoose.Schema(
       generatedAt: Date,
       source: String,
       model: { type: String, default: null },
+      calibration: {
+        modelVersion: String,
+        trainedAt: Date,
+        samples: Number,
+      },
       peakMinutes: Number,
       floodPeak: {
         minutes: Number,
@@ -72,6 +77,7 @@ const spatialCellSchema = new mongoose.Schema(
         {
           minutes: Number,
           at: Date,
+          baseRisk: Number,
           risk: Number,
           mobility: Number,
           climate: Number,

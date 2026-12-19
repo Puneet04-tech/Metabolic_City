@@ -1,12 +1,14 @@
 import { ingest } from '../routes/telemetry.js';
 import { congestionLevelFor } from './transitService.js';
+import { getNearestCity } from './cityConfig.js';
 import {
   expectedSpeedMpsFor,
   findStopById,
   nearestStopDistanceKm,
 } from './staticGTFSData.js';
 
-function parseWeatherPoints() {
+/** Parse the OPENWEATHER_POINTS list: "lat,lon;lat,lon". */
+export function parseWeatherPoints() {
   return (process.env.OPENWEATHER_POINTS || '')
     .split(';')
     .map((point) => point.trim())
@@ -15,15 +17,39 @@ function parseWeatherPoints() {
       const parts = point.split(',').map((p) => Number(p.trim()));
       return { latitude: parts[0], longitude: parts[1] };
     })
-    .filter((point) => Number.isFinite(point.latitude) && Number.isFinite(point.longitude));
+    .filter(
+      (point) =>
+        Number.isFinite(point.latitude) &&
+        Number.isFinite(point.longitude) &&
+        point.latitude >= -90 &&
+        point.latitude <= 90 &&
+        point.longitude >= -180 &&
+        point.longitude <= 180 &&
+        !(point.latitude === 0 && point.longitude === 0)
+    );
+}
+
+/** The city code that owns a point, so weather is not filed under one city. */
+export function cityCodeForPoint(latitude, longitude) {
+  return getNearestCity(latitude, longitude)?.code || null;
+}
+
+/** A GTFS-RT timestamp in seconds, or the current time when it is absent. */
+export function observedAtFromFeed(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value <= 0) return new Date().toISOString();
+  // Accept milliseconds as well as the GTFS seconds form.
+  const milliseconds = value > 1e12 ? value : value * 1000;
+  return new Date(milliseconds).toISOString();
 }
 
 async function pollWeather() {
-  const apiKey = process.env.OPENWEATHER_API_KEY;
+  const apiKey = process.env.OPENWEATHER_API_KEY || process.env.OPENWEATHERMAP_API_KEY;
   const points = parseWeatherPoints();
   if (!apiKey || !points.length) return;
 
   for (const point of points) {
+    let timeout = null;
     try {
       const url = new URL('https://api.openweathermap.org/data/2.5/weather');
       url.searchParams.set('lat', String(point.latitude));
@@ -32,10 +58,9 @@ async function pollWeather() {
       url.searchParams.set('units', 'metric');
 
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10000);
+      timeout = setTimeout(() => controller.abort(), 10000);
 
       const response = await fetch(url, { signal: controller.signal });
-      clearTimeout(timeout);
 
       if (!response.ok) {
         throw new Error(`OpenWeather responded HTTP ${response.status}`);
@@ -52,6 +77,7 @@ async function pollWeather() {
         latitude: point.latitude,
         longitude: point.longitude,
         timestamp: new Date().toISOString(),
+        cityCode: cityCodeForPoint(point.latitude, point.longitude) || undefined,
         rainMmHr,
         visibilityM: weather.visibility,
         windGustMps: weather.wind?.gust ?? (weather.wind?.speed ? weather.wind.speed * 1.3 : 0),
@@ -68,6 +94,8 @@ async function pollWeather() {
       });
     } catch (error) {
       console.error(`[poller] Weather update failed for (${point.latitude}, ${point.longitude}):`, error.message);
+    } finally {
+      if (timeout) clearTimeout(timeout);
     }
   }
 }
@@ -76,12 +104,12 @@ async function pollTransit() {
   const feedUrl = process.env.GTFS_RT_URL;
   if (!feedUrl) return;
 
+  let timeout = null;
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
+    timeout = setTimeout(() => controller.abort(), 12000);
 
     const response = await fetch(feedUrl, { signal: controller.signal });
-    clearTimeout(timeout);
 
     if (!response.ok) {
       throw new Error(`GTFS-RT responded HTTP ${response.status}`);
@@ -98,65 +126,78 @@ async function pollTransit() {
     const feed = FeedMessage.decode(buffer);
 
     for (const entity of feed.entity || []) {
-      const vehicle = entity.vehicle;
-      const position = vehicle?.position;
-      if (!position?.latitude || !position?.longitude) continue;
+      // One bad vehicle must not stop the rest of the feed.
+      try {
+        const vehicle = entity.vehicle;
+        const position = vehicle?.position;
+        if (!position || !Number.isFinite(position.latitude) || !Number.isFinite(position.longitude)) {
+          continue;
+        }
+        if (position.latitude < -90 || position.latitude > 90 || position.longitude < -180 || position.longitude > 180) {
+          continue;
+        }
 
-      const speedMps = position.speed; // speed in meters per second
+        const speedMps = position.speed; // speed in meters per second
 
-      // The stop the vehicle is serving decides which cell the disruption
-      // belongs to. The feed names the stop it has just left, and when that
-      // is not in the static data the vehicle's own position is used.
-      const stop = findStopById(vehicle.trip?.stopId);
-      const latitude = stop ? stop.stopLat : position.latitude;
-      const longitude = stop ? stop.stopLon : position.longitude;
+        // The stop the vehicle is serving decides which cell the disruption
+        // belongs to. The feed names the stop it has just left, and when that
+        // is not in the static data the vehicle's own position is used.
+        const stop = findStopById(vehicle.trip?.stopId);
+        const latitude = stop ? stop.stopLat : position.latitude;
+        const longitude = stop ? stop.stopLon : position.longitude;
 
-      // How fast a vehicle is expected to run past a stop is set by how
-      // closely the stops are spaced there, not by one global number.
-      const spacingKm = stop ? nearestStopDistanceKm(stop.cityName, stop) : null;
-      const expectedSpeedMps = expectedSpeedMpsFor(spacingKm);
+        // How fast a vehicle is expected to run past a stop is set by how
+        // closely the stops are spaced there, not by one global number.
+        const spacingKm = stop ? nearestStopDistanceKm(stop.cityName, stop) : null;
+        const expectedSpeedMps = expectedSpeedMpsFor(spacingKm);
 
-      let speedReductionPct = 0;
-      if (Number.isFinite(speedMps) && speedMps < expectedSpeedMps) {
-        speedReductionPct = Math.round(((expectedSpeedMps - Math.max(0, speedMps)) / expectedSpeedMps) * 100);
+        let speedReductionPct = 0;
+        if (Number.isFinite(speedMps) && speedMps < expectedSpeedMps) {
+          speedReductionPct = Math.round(((expectedSpeedMps - Math.max(0, speedMps)) / expectedSpeedMps) * 100);
+        }
+
+        // The time the vehicle has lost on the run into this stop: the
+        // distance to the next stop at the speed it is actually doing, less
+        // the time it would have taken at the expected speed.
+        let delayMins;
+        if (Number.isFinite(speedMps) && speedMps > 0.5 && Number.isFinite(spacingKm)) {
+          const timeLostSeconds = (spacingKm / speedMps - spacingKm / expectedSpeedMps) * 3600;
+          delayMins = Math.max(0, Math.round(timeLostSeconds / 60));
+        }
+
+        await ingest('GTFS_TRANSIT', {
+          latitude,
+          longitude,
+          timestamp: observedAtFromFeed(vehicle.timestamp || feed.header?.timestamp),
+          cityCode: stop?.cityCode || cityCodeForPoint(latitude, longitude) || undefined,
+          vehicleId: vehicle.vehicle?.id || entity.id,
+          routeId: vehicle.trip?.routeId,
+          delayMins,
+          speedReductionPct,
+          congestionLevel: congestionLevelFor(speedReductionPct),
+          rawPayload: {
+            source: 'GTFS-RT',
+            vehicleId: vehicle.vehicle?.id,
+            tripId: vehicle.trip?.tripId,
+            stopId: stop?.stopId ?? null,
+            stopName: stop?.stopName ?? null,
+            cityCode: stop?.cityCode ?? null,
+            bearing: position.bearing,
+            speed: speedMps,
+            expectedSpeedMps,
+            stopSpacingKm: spacingKm,
+            vehicleLatitude: position.latitude,
+            vehicleLongitude: position.longitude,
+          },
+        });
+      } catch (entityError) {
+        console.error('[poller] GTFS-RT entity failed:', entityError.message);
       }
-
-      // The time the vehicle has lost on the run into this stop: the
-      // distance to the next stop at the speed it is actually doing, less
-      // the time it would have taken at the expected speed.
-      let delayMins;
-      if (Number.isFinite(speedMps) && speedMps > 0.5 && Number.isFinite(spacingKm)) {
-        const timeLostSeconds = (spacingKm / speedMps - spacingKm / expectedSpeedMps) * 3600;
-        delayMins = Math.max(0, Math.round(timeLostSeconds / 60));
-      }
-
-      await ingest('GTFS_TRANSIT', {
-        latitude,
-        longitude,
-        timestamp: new Date(Number(vehicle.timestamp || feed.header?.timestamp || Date.now()) * 1000).toISOString(),
-        vehicleId: vehicle.vehicle?.id || entity.id,
-        routeId: vehicle.trip?.routeId,
-        delayMins,
-        speedReductionPct,
-        congestionLevel: congestionLevelFor(speedReductionPct),
-        rawPayload: {
-          source: 'GTFS-RT',
-          vehicleId: vehicle.vehicle?.id,
-          tripId: vehicle.trip?.tripId,
-          stopId: stop?.stopId ?? null,
-          stopName: stop?.stopName ?? null,
-          cityCode: stop?.cityCode ?? null,
-          bearing: position.bearing,
-          speed: speedMps,
-          expectedSpeedMps,
-          stopSpacingKm: spacingKm,
-          vehicleLatitude: position.latitude,
-          vehicleLongitude: position.longitude,
-        },
-      });
     }
   } catch (error) {
     console.error('[poller] GTFS-RT transit update failed:', error.message);
+  } finally {
+    if (timeout) clearTimeout(timeout);
   }
 }
 
@@ -164,7 +205,7 @@ export function startTelemetryPollers() {
   const weatherInterval = Number(process.env.WEATHER_POLL_INTERVAL_MS || 60000);
   const transitInterval = Number(process.env.TRANSIT_POLL_INTERVAL_MS || 10000);
 
-  if (process.env.OPENWEATHER_API_KEY && process.env.OPENWEATHER_POINTS) {
+  if ((process.env.OPENWEATHER_API_KEY || process.env.OPENWEATHERMAP_API_KEY) && process.env.OPENWEATHER_POINTS) {
     pollWeather();
     setInterval(pollWeather, weatherInterval);
     console.log(`[poller] OpenWeather active for ${parseWeatherPoints().length} points (interval: ${weatherInterval / 1000}s).`);

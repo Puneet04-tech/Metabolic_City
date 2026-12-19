@@ -47,7 +47,7 @@ export function synthesizeAction(cell, transitAlerts = []) {
   const alertLine = cellAlerts.length
     ? ` Active alerts: ${cellAlerts
         .slice(0, 2)
-        .map((alert) => `${alert.title} (severity ${Number(alert.severity).toFixed(1)}/10)`)
+        .map((alert) => `${alert.title} (severity ${(Number(alert.severity) || 0).toFixed(1)}/10)`)
         .join('; ')}.`
     : '';
   const transitLine = transitAlerts.length

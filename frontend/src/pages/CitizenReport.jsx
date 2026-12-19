@@ -78,10 +78,16 @@ export default function CitizenReport() {
       setError('This link is missing its location code. Please scan a valid code.');
       return;
     }
+    // URLSearchParams has already decoded the value. Parse it directly first,
+    // so a label with a literal percent sign is not decoded a second time.
     try {
-      setQrData(JSON.parse(decodeURIComponent(data)));
+      setQrData(JSON.parse(data));
     } catch {
-      setError('This link could not be read. Please scan a valid code.');
+      try {
+        setQrData(JSON.parse(decodeURIComponent(data)));
+      } catch {
+        setError('This link could not be read. Please scan a valid code.');
+      }
     }
   }, [searchParams]);
 

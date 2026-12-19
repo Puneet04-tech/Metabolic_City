@@ -1,16 +1,21 @@
+import dotenv from 'dotenv';
 import { Worker } from 'bullmq';
 import Redis from 'ioredis';
-import { latLngToCell } from 'h3-js';
-import { SpatialCell } from '../models/SpatialCell.js';
-import { DeadLetterMessage, createDeadLetterMessage } from '../models/DeadLetterMessage.js';
+import { connectDB } from '../config/db.js';
+import { ingest } from '../routes/telemetry.js';
+import { createDeadLetterMessage } from '../models/DeadLetterMessage.js';
 import { broadcastRiskUpdate } from '../services/streamManager.js';
+
+dotenv.config();
 
 /**
  * Telemetry Ingestion Worker
  * Performance Principle: Async Processing - Background job processing
- * 
- * Processes telemetry events from queue, performs H3 calculations,
- * updates MongoDB, and broadcasts via distributed WebSocket
+ *
+ * Consumes jobs from the same `telemetryIngestion` queue the API writes to.
+ * Each job is the telemetry event itself, so the worker runs the same ingest
+ * function as the synchronous path: it stores the event, recalculates the H3
+ * cell with the real risk engine and broadcasts the update.
  */
 
 const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
@@ -19,63 +24,32 @@ const redisConnection = new Redis(redisUrl, {
   enableReadyCheck: false,
 });
 
-/**
- * Telemetry worker
- */
+await connectDB();
+
 const worker = new Worker(
   'telemetryIngestion',
   async (job) => {
-    const { lat, lng, reading, sensorId, timestamp } = job.data;
+    const payload = job.data || {};
+    console.log(`[WORKER] Processing telemetry job ${job.id} (${payload.sourceType || 'IOT_SENSOR'})`);
 
-    console.log(`[WORKER] Processing telemetry job ${job.id} from sensor ${sensorId}`);
+    const sourceType = payload.sourceType || 'IOT_SENSOR';
+    const result = await ingest(sourceType, payload);
+    const h3Index = result.event?.h3Index || result.cell?.h3Index;
 
-    // Validate input
-    if (lat === undefined || lng === undefined || !sensorId) {
-      throw new Error('ERR_INVALID_TELEMETRY_SCHEMA: Missing required fields (lat, lng, sensorId)');
+    if (result.cell) {
+      broadcastRiskUpdate(h3Index, {
+        riskScore: result.cell.compositeRisk,
+        riskLevel: result.cell.riskLevel,
+        updatedAt: result.cell.lastUpdated,
+      });
     }
 
-    // Compute H3 Hexagon Index at Resolution 8
-    const h3Index = latLngToCell(lat, lng, 8);
-
-    // Compute updated risk score based on telemetry reading
-    const riskFactor = Math.min(1.0, (reading || 0) / 100.0);
-
-    // Bulk MongoDB Atomic Persistence
-    const updatedCell = await SpatialCell.findOneAndUpdate(
-      { h3Index },
-      {
-        $set: {
-          lastUpdated: new Date(),
-          latitude: lat,
-          longitude: lng,
-        },
-        $max: { compositeRisk: riskFactor },
-        $push: {
-          history: {
-            compositeRisk: riskFactor,
-            calculatedAt: new Date(),
-          },
-        },
-        $inc: {
-          'telemetryStats.eventCount': 1,
-          'telemetryStats.transitEventsCount': 1,
-        },
-      },
-      { upsert: true, new: true }
-    );
-
-    console.log(`[WORKER] Updated cell ${h3Index} with risk ${riskFactor}`);
-
-    // Broadcast across distributed socket clusters
-    broadcastRiskUpdate(h3Index, {
-      riskScore: updatedCell.compositeRisk,
-      riskLevel: updatedCell.riskLevel,
-      updatedAt: updatedCell.lastUpdated,
-    });
+    console.log(`[WORKER] Updated cell ${h3Index} with risk ${result.cell?.compositeRisk ?? 'unknown'}`);
 
     return {
       h3Index,
-      riskScore: updatedCell.compositeRisk,
+      riskScore: result.cell?.compositeRisk,
+      duplicate: Boolean(result.duplicate),
       processedAt: new Date(),
     };
   },
@@ -94,51 +68,38 @@ const worker = new Worker(
  * Reliability Principle: Error Handling - DLQ for failed jobs
  */
 worker.on('failed', async (job, err) => {
-  console.error(`[WORKER_FAIL] Job ${job.id} failed after ${job?.attemptsMade || 0} attempts. Error: ${err.message}`);
-  
+  console.error(`[WORKER_FAIL] Job ${job?.id} failed after ${job?.attemptsMade || 0} attempts. Error: ${err.message}`);
+
   try {
     await createDeadLetterMessage(
-      job.id,
+      job?.id || 'unknown',
       'telemetryIngestion',
-      job.data,
+      job?.data,
       err.message,
       err.stack
     );
-    console.log(`[WORKER_FAIL] Job ${job.id} moved to Dead Letter Queue`);
+    console.log(`[WORKER_FAIL] Job ${job?.id} moved to Dead Letter Queue`);
   } catch (dlqErr) {
     console.error(`[CRITICAL_DLQ_FAILURE] Could not log to DeadLetterMessage: ${dlqErr.message}`);
   }
 });
 
-/**
- * Worker success logging
- */
 worker.on('completed', (job) => {
   console.log(`[WORKER_SUCCESS] Job ${job.id} completed successfully`);
 });
 
-/**
- * Worker error logging
- */
 worker.on('error', (err) => {
   console.error(`[WORKER_ERROR] Worker error: ${err.message}`);
 });
 
-/**
- * Graceful shutdown
- */
-process.on('SIGTERM', async () => {
-  console.log('[WORKER] SIGTERM received, closing worker...');
+async function shutdown(signal) {
+  console.log(`[WORKER] ${signal} received, closing worker...`);
   await worker.close();
   await redisConnection.quit();
   process.exit(0);
-});
+}
 
-process.on('SIGINT', async () => {
-  console.log('[WORKER] SIGINT received, closing worker...');
-  await worker.close();
-  await redisConnection.quit();
-  process.exit(0);
-});
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 export default worker;

@@ -13,6 +13,14 @@ import { requireValidInput } from '../middleware/validate.js';
 
 const router = express.Router();
 const allowedStatuses = ['ACKNOWLEDGED', 'ARRIVED', 'RESOLVED'];
+// Open statuses a crew can still act on. ESCALATED stays workable so an
+// escalated task does not disappear from the crew it was dispatched to.
+const OPEN_STATUSES = ['APPROVED', 'DISPATCHED', 'ACKNOWLEDGED', 'ARRIVED', 'ESCALATED'];
+const ALLOWED_FROM = {
+  ACKNOWLEDGED: ['APPROVED', 'DISPATCHED', 'ESCALATED'],
+  ARRIVED: ['APPROVED', 'DISPATCHED', 'ACKNOWLEDGED', 'ESCALATED'],
+  RESOLVED: ['APPROVED', 'DISPATCHED', 'ACKNOWLEDGED', 'ARRIVED', 'ESCALATED'],
+};
 
 // GET /api/v1/field/tasks - List assigned and unassigned approved tasks
 router.get('/tasks', protect, authorize('field', 'admin'), async (req, res, next) => {
@@ -24,7 +32,7 @@ router.get('/tasks', protect, authorize('field', 'admin'), async (req, res, next
         { status: 'APPROVED', assignedCrewId: { $exists: false } },
         { status: 'DISPATCHED', assignedCrewId: req.user._id },
       ],
-      status: { $in: ['APPROVED', 'DISPATCHED', 'ACKNOWLEDGED', 'ARRIVED'] },
+      status: { $in: OPEN_STATUSES },
     })
       .sort({ detectedAt: -1 })
       .limit(50)
@@ -97,10 +105,13 @@ router.post('/sync', protect, authorize('field', 'admin'), async (req, res, next
         }
       }
 
+      // Status moves forward only. A closed incident is not reopened and an
+      // earlier state cannot overwrite a later one.
       const incident = await Incident.findOneAndUpdate(
         {
           _id: incidentId,
           ...cityScope(req.user),
+          status: { $in: ALLOWED_FROM[status] },
           $or: [{ assignedCrewId: req.user._id }, { assignedCrewId: { $exists: false } }],
         },
         { $set: fields },
@@ -122,7 +133,8 @@ router.post('/sync', protect, authorize('field', 'admin'), async (req, res, next
           clientId,
           accepted: false,
           incidentId,
-          message: 'Incident not found or already assigned to another crew member.',
+          message:
+            'Incident not found, already closed or in a later state, or assigned to another crew member.',
         });
       }
     }

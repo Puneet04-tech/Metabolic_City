@@ -72,6 +72,33 @@ export function getAvailableCityNames() {
   return Object.keys(cityCatalog);
 }
 
+/** The catalog city nearest to a coordinate pair, or null for invalid input. */
+export function getNearestCity(latitude, longitude) {
+  if (latitude === null || latitude === undefined || String(latitude).trim() === '') return null;
+  if (longitude === null || longitude === undefined || String(longitude).trim() === '') return null;
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+
+  const toRadians = (degrees) => (degrees * Math.PI) / 180;
+  let best = null;
+  let bestDistance = Infinity;
+  for (const city of Object.values(cityCatalog)) {
+    const dLat = toRadians(city.lat - lat);
+    const dLon = toRadians(city.lon - lon);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRadians(lat)) * Math.cos(toRadians(city.lat)) * Math.sin(dLon / 2) ** 2;
+    const distance = 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = city;
+    }
+  }
+  return best;
+}
+
 export function getConfiguredCityNames() {
   const configured = (process.env.CITIES || 'bhopal,sehore,ashta')
     .split(',')

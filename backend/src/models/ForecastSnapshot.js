@@ -11,6 +11,7 @@ const forecastPointSchema = new mongoose.Schema(
   {
     minutes: Number,
     at: Date,
+    baseRisk: Number,
     risk: Number,
     mobility: Number,
     climate: Number,
@@ -42,6 +43,7 @@ const forecastSnapshotSchema = new mongoose.Schema(
     source: { type: String, default: 'trend+weather' },
     alertSeverity: { type: Number, default: 0 },
     modelVersion: { type: String, default: 'trend-weather-v1' },
+    calibrationModel: { type: String, default: null },
     points: [forecastPointSchema],
   },
   { timestamps: true }

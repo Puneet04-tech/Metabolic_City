@@ -13,6 +13,8 @@ export default function ForecastModelPanel({ accuracy }) {
   const live = Number(accuracy.samples) || 0;
   const baseline = accuracy.historicalBaseline;
   const baselineSamples = Number(baseline?.samples) || 0;
+  const calibration = accuracy.calibration;
+  const calibrationSamples = Number(calibration?.samples) || 0;
   const changedShare = Number(baseline?.changedShare);
   const changedLabel = Number.isFinite(changedShare)
     ? ` · ${Math.round(changedShare * 100)}% changed`
@@ -37,6 +39,22 @@ export default function ForecastModelPanel({ accuracy }) {
               : 'no history'}
           </strong>
         </span>
+        {calibration && calibrationSamples ? (
+          <span>
+            {calibration.modelType === 'mlp' ? 'Trained neural net' : 'Trained calibration'}:{' '}
+            <strong>
+              {calibrationSamples} verified points · validation MAE{' '}
+              {Number(calibration.validationMae).toFixed(3)}
+              {Number.isFinite(Number(calibration.baselineValidationMae))
+                ? ` vs base ${Number(calibration.baselineValidationMae).toFixed(3)}`
+                : ''}
+              {Number.isFinite(Number(calibration.testMae)) &&
+              Number.isFinite(Number(calibration.baselineTestMae))
+                ? ` · test MAE ${Number(calibration.testMae).toFixed(3)} vs base ${Number(calibration.baselineTestMae).toFixed(3)}`
+                : ''}
+            </strong>
+          </span>
+        ) : null}
       </div>
       <p className={styles.note}>
         Live score compares each published point with the next cell observation. The historical

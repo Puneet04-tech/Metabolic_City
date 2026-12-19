@@ -9,7 +9,7 @@ import { synthesizeAction } from '../services/actionSynthesizer.js';
 import { sendSms } from '../services/sms.js';
 import { sendEmail } from '../services/email.js';
 import { broadcastIncident } from '../engine/stream.js';
-import { getCityCodeVariants } from '../services/cityConfig.js';
+import { getCityCodeVariants, isSameCity } from '../services/cityConfig.js';
 
 const router = express.Router();
 
@@ -94,13 +94,20 @@ async function handleDispatch(body) {
   if (crewId && mongoose.isValidObjectId(crewId)) {
     crew = await User.findById(crewId);
     if (crew && (crew.role !== 'field_crew' || crew.active === false)) crew = null;
+    // A crew from another municipality is not a valid dispatch target.
+    if (crew && cell.cityCode && crew.cityCode && !isSameCity(cell.cityCode, crew.cityCode)) {
+      crew = null;
+    }
   }
   if (!crew) {
     const crewCities = getCityCodeVariants(cell.cityCode);
-    const fallback = crewCities.length
-      ? await User.findOne({ role: 'field_crew', active: true, cityCode: { $in: crewCities } })
-      : null;
-    crew = fallback || (await User.findOne({ role: 'field_crew', active: true }));
+    // Never fall back to a crew outside the cell's municipality. A cell with
+    // no city can still use any active crew.
+    crew = await User.findOne({
+      role: 'field_crew',
+      active: true,
+      ...(crewCities.length ? { cityCode: { $in: crewCities } } : {}),
+    });
   }
   if (!crew) {
     const error = new Error('No active field crew available for dispatch.');

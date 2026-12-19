@@ -38,10 +38,17 @@ export default function QrPanel({ cityCode: defaultCityCode = CITY_CODES[0].valu
   }, []);
 
   const add = useCallback(() => {
-    setLocations((current) => [
-      ...current,
-      { ...emptyLocation(), locationId: `LOC-${String(current.length + 1).padStart(3, '0')}` },
-    ]);
+    setLocations((current) => {
+      let highest = 0;
+      for (const location of current) {
+        const match = /^LOC-(\d+)$/.exec(String(location.locationId).trim());
+        if (match) highest = Math.max(highest, Number(match[1]));
+      }
+      return [
+        ...current,
+        { ...emptyLocation(), locationId: `LOC-${String(highest + 1).padStart(3, '0')}` },
+      ];
+    });
   }, []);
 
   const remove = useCallback((index) => {
@@ -55,14 +62,19 @@ export default function QrPanel({ cityCode: defaultCityCode = CITY_CODES[0].valu
 
     // An empty coordinate field becomes 0 in Number(''), which would produce a
     // code for the Gulf of Guinea rather than the place the admin meant.
-    const normalized = locations.map((location) => ({
-      locationId: location.locationId,
-      latitude: Number(location.latitude),
-      longitude: Number(location.longitude),
-      label: location.label || location.locationId,
-    }));
+    const normalized = locations.map((location) => {
+      const latText = String(location.latitude ?? '').trim();
+      const lonText = String(location.longitude ?? '').trim();
+      return {
+        locationId: String(location.locationId ?? '').trim(),
+        latitude: latText === '' ? NaN : Number(latText),
+        longitude: lonText === '' ? NaN : Number(lonText),
+        label: String(location.label ?? '').trim() || String(location.locationId ?? '').trim(),
+      };
+    });
     const invalid = normalized.filter(
       (location) =>
+        !location.locationId ||
         !Number.isFinite(location.latitude) ||
         !Number.isFinite(location.longitude) ||
         Math.abs(location.latitude) > 90 ||
@@ -71,10 +83,17 @@ export default function QrPanel({ cityCode: defaultCityCode = CITY_CODES[0].valu
     );
     if (invalid.length) {
       setError(
-        `Latitude and longitude are required for every location (missing: ${invalid
-          .map((location) => location.locationId)
+        `Every location needs an id and valid latitude and longitude (check: ${invalid
+          .map((location) => location.locationId || 'unnamed location')
           .join(', ')}).`
       );
+      setGenerating(false);
+      return;
+    }
+    const ids = normalized.map((location) => location.locationId);
+    const duplicates = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
+    if (duplicates.length) {
+      setError(`Location ids must be unique (duplicate: ${duplicates.join(', ')}).`);
       setGenerating(false);
       return;
     }

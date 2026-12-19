@@ -165,4 +165,15 @@ router.post(
   forward(async () => callService('/v1/knowledge/rebuild', { method: 'POST' }))
 );
 
+router.get(
+  '/forecast/status',
+  forward(async () => callService('/v1/forecast/status'))
+);
+
+router.post(
+  '/forecast/train',
+  authorize('admin'),
+  forward(async () => callService('/v1/forecast/train', { method: 'POST' }))
+);
+
 export default router;

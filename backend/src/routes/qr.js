@@ -1,6 +1,6 @@
 import express from 'express';
 import QRCode from 'qrcode';
-import h3 from 'h3-js';
+import { latLngToCell } from 'h3-js';
 import { protect, authorize } from '../middleware/auth.js';
 import { normalizeCityCode } from '../services/cityConfig.js';
 
@@ -19,12 +19,19 @@ const QR_STYLE = {
 const CITY_CODE_ERROR = 'City code must look like CITY-MP-BPL or CITY-IND-BPL8.';
 const LOCATION_ERROR = 'Latitude and longitude are required for a location code.';
 
+function coordinateValue(value, limit) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const number = Number(value);
+  if (!Number.isFinite(number) || Math.abs(number) > limit) return null;
+  return number;
+}
+
 /** A finite coordinate pair inside the valid ranges, or null. */
-function normalizeCoordinates(latitude, longitude) {
-  const lat = Number(latitude);
-  const lon = Number(longitude);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+export function normalizeCoordinates(latitude, longitude) {
+  const lat = coordinateValue(latitude, 90);
+  const lon = coordinateValue(longitude, 180);
+  if (lat === null || lon === null) return null;
   return { latitude: lat, longitude: lon };
 }
 
@@ -32,7 +39,7 @@ function normalizeCoordinates(latitude, longitude) {
  * A printable code needs a real coordinate pair. Without one the report form
  * can never be submitted, or is anchored at 0,0.
  */
-function isUsableLocation(coords) {
+export function isUsableLocation(coords) {
   return Boolean(coords) && !(coords.latitude === 0 && coords.longitude === 0);
 }
 
@@ -43,7 +50,7 @@ function cityCodeProblem(cityCode) {
 
 function h3IndexFor(coords) {
   try {
-    return h3.latLngToCell(coords.latitude, coords.longitude, 8);
+    return latLngToCell(coords.latitude, coords.longitude, 8);
   } catch (error) {
     console.error('H3 generation error:', error.message);
     return null;
@@ -63,13 +70,15 @@ function h3IndexFor(coords) {
  * geolocation on the phone.
  */
 function buildLocationCode({ cityCode, locationId, label, coords }) {
+  const labelText = typeof label === 'string' ? label.trim() : '';
   return {
     type: 'citizen_report',
     cityCode,
     locationId,
     h3Index: h3IndexFor(coords),
-    ...coords,
-    label: label || `Location ${locationId}`,
+    latitude: coords.latitude,
+    longitude: coords.longitude,
+    label: labelText || `Location ${locationId}`,
     createdAt: new Date().toISOString(),
   };
 }
@@ -79,13 +88,15 @@ const getFrontendUrl = () => process.env.FRONTEND_URL || 'http://localhost:5173'
 
 /** The URL the printed code opens; the data rides as one query parameter. */
 function buildReportUrl(frontendUrl, qrData) {
-  return `${frontendUrl}/citizen-report?data=${encodeURIComponent(JSON.stringify(qrData))}`;
+  const base = String(frontendUrl || '').replace(/\/+$/, '');
+  return `${base}/citizen-report?data=${encodeURIComponent(JSON.stringify(qrData))}`;
 }
 
 // POST /api/v1/qr/generate - Generate QR code for a location
 router.post('/generate', protect, authorize('operator', 'admin'), async (req, res, next) => {
   try {
-    const { locationId, label } = req.body;
+    const locationId = String(req.body.locationId ?? '').trim();
+    const { label } = req.body;
     const normalizedCityCode = normalizeCityCode(req.body.cityCode);
 
     if (!locationId) {
@@ -141,23 +152,35 @@ router.post('/batch-generate', protect, authorize('operator', 'admin'), async (r
 
     // Every location is checked before anything is generated: a partial batch
     // would print codes that cannot be used.
-    const invalidLocations = locations
-      .filter((location) => !isUsableLocation(normalizeCoordinates(location.latitude, location.longitude)))
-      .map((location) => location.locationId || 'unnamed location');
-
-    if (invalidLocations.length) {
+    const normalizedLocations = locations.map((location) => ({
+      locationId: String(location?.locationId ?? '').trim(),
+      label: location?.label,
+      coords: normalizeCoordinates(location?.latitude, location?.longitude),
+    }));
+    const missingIds = normalizedLocations.filter((location) => !location.locationId).length;
+    if (missingIds || normalizedLocations.some((location) => !isUsableLocation(location.coords))) {
+      const invalidLocations = normalizedLocations
+        .filter((location) => !location.locationId || !isUsableLocation(location.coords))
+        .map((location) => location.locationId || 'unnamed location');
       return res.status(400).json({
         error: 'ERR_INVALID_LOCATION',
-        message: `Latitude and longitude are required for every location (missing: ${invalidLocations.join(', ')}).`,
+        message: `Every location needs a locationId and valid coordinates (check: ${invalidLocations.join(', ')}).`,
+      });
+    }
+    const ids = normalizedLocations.map((location) => location.locationId);
+    const duplicateIds = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
+    if (duplicateIds.length) {
+      return res.status(400).json({
+        error: 'ERR_DUPLICATE_LOCATION',
+        message: `Location ids must be unique (duplicate: ${duplicateIds.join(', ')}).`,
       });
     }
 
     const frontendUrl = getFrontendUrl();
 
     const qrCodes = await Promise.all(
-      locations.map(async (location) => {
-        const { locationId, label } = location;
-        const coords = normalizeCoordinates(location.latitude, location.longitude);
+      normalizedLocations.map(async (location) => {
+        const { locationId, label, coords } = location;
         const qrData = buildLocationCode({ cityCode: normalizedCityCode, locationId, label, coords });
         const reportUrl = buildReportUrl(frontendUrl, qrData);
 
@@ -178,6 +201,25 @@ router.post('/batch-generate', protect, authorize('operator', 'admin'), async (r
   }
 });
 
+/**
+ * Parse the QR payload. Express has already decoded the query value, so the
+ * raw JSON is tried first and decodeURIComponent is only a fallback for a
+ * value that was encoded twice. This keeps a literal "%" in a label intact.
+ */
+export function parseQrData(data) {
+  const text = String(data ?? '');
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = JSON.parse(decodeURIComponent(text));
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('QR data must be a JSON object');
+  }
+  return parsed;
+}
+
 // GET /api/v1/qr/decode - Decode QR code data (for testing/validation)
 router.get('/decode', (req, res) => {
   const { data } = req.query;
@@ -190,8 +232,8 @@ router.get('/decode', (req, res) => {
   }
 
   try {
-    return res.json({ success: true, decoded: JSON.parse(decodeURIComponent(data)) });
-  } catch (error) {
+    return res.json({ success: true, decoded: parseQrData(data) });
+  } catch {
     return res.status(400).json({
       error: 'ERR_INVALID_JSON',
       message: 'Invalid JSON data in QR code',

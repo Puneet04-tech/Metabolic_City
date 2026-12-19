@@ -11,6 +11,7 @@ from .autonomy import autonomy_status, start_autonomy, stop_autonomy
 from .backend_client import probe as probe_actions
 from .config import settings
 from .data_quality import telemetry_quality
+from .forecast_ml import model_status as forecast_model_status, train_and_store as train_forecast_model
 from .db import db, json_safe, ping, server_role
 from .h3_service import all_cell_documents, cell_document, critical_hubs, graph_analysis, multi_resolution
 from .memory_service import build_memory
@@ -104,6 +105,7 @@ def health() -> dict[str, Any]:
         "databaseRole": server_role() if database_ready else "unavailable",
         "realtime": realtime_status(),
         "autonomy": autonomy_status(),
+        "forecastModel": forecast_model_status(),
         "agentActions": settings.agent_actions_status(),
         "features": {
             "cellMemory": True,
@@ -287,6 +289,23 @@ def run_incident_agents(incident_id: str, act: bool = False) -> dict[str, Any]:
     if not incident:
         raise HTTPException(status_code=404, detail="Incident not found")
     return run_workflow(incident.get("h3Index"), incident_id=incident_id, act=act)
+
+
+@app.get("/v1/forecast/status")
+def forecast_status() -> dict[str, Any]:
+    return forecast_model_status()
+
+
+@app.post("/v1/forecast/train")
+def forecast_train() -> dict[str, Any]:
+    if not ping():
+        raise HTTPException(status_code=503, detail="MongoDB is unavailable")
+    try:
+        return train_forecast_model()
+    except Exception as error:
+        raise HTTPException(
+            status_code=500, detail=f"Forecast training failed: {type(error).__name__}"
+        ) from error
 
 
 @app.get("/v1/critical-hubs")

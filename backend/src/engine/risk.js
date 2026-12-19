@@ -9,7 +9,12 @@ import { getCityByCode } from '../services/cityConfig.js';
 import { isTrafficSource } from '../services/eventProvenance.js';
 import { reconcileCellAlerts } from '../services/alertService.js';
 import { recordForecastSnapshot } from '../services/forecastAudit.js';
-import { buildFloodForecast, FLOOD_MODEL_VERSION } from '../services/floodModel.js';
+import { buildFloodForecast } from '../services/floodModel.js';
+import {
+  FORECAST_MODEL_VERSION,
+  applyCalibration,
+  getActiveCalibration,
+} from '../services/forecastModel.js';
 
 export const H3_RESOLUTION = 8;
 export const WINDOW_MS = 60 * 60 * 1000; // 1 hour window (increased from 15 min for more real data)
@@ -208,6 +213,7 @@ async function buildForecast({
     }
   }
   const floodByMinutes = new Map((flood?.points || []).map((point) => [point.minutes, point]));
+  const calibration = await getActiveCalibration();
 
   const points = FORECAST_HORIZONS_MINUTES.map((minutes) => {
     const at = now + minutes * 60000;
@@ -235,16 +241,30 @@ async function buildForecast({
     const alertRisk = projectAlertRisk(alerts, minutes);
     // A flood screening result or a live alert is a hazard in its own right:
     // neither may be averaged away by low traffic delay and a calm climate score.
-    const risk = Number(
+    const baseRisk = Number(
       Math.max(weightedRisk, floodPoint?.floodRisk || 0, alertRisk).toFixed(2)
+    );
+    // A trained calibration corrects the base risk from verified snapshots.
+    // Without a trained model the correction is zero and the base stands.
+    const calibrated = applyCalibration(
+      {
+        baseRisk,
+        floodRisk: floodPoint?.floodRisk ?? 0,
+        alertRisk,
+        minutes,
+        mobility,
+        climate,
+      },
+      calibration
     );
     return {
       minutes,
       at: new Date(at),
-      risk,
+      baseRisk,
+      risk: calibrated.risk,
       mobility: Number(mobility.toFixed(2)),
       climate,
-      rainMmHr: row?.rainMmHr ?? 0,
+      rainMmHr: row?.rainMmHr ?? currentRainMmHr ?? 0,
       floodRisk: floodPoint?.floodRisk ?? 0,
       floodProbability: floodPoint?.probability ?? 0,
       floodDepthM: floodPoint?.depthM ?? 0,
@@ -265,7 +285,14 @@ async function buildForecast({
         : rows?.length
           ? 'open-meteo-hourly+trend'
           : 'trend-only',
-      model: flood ? FLOOD_MODEL_VERSION : null,
+      model: FORECAST_MODEL_VERSION,
+      calibration: calibration
+        ? {
+            modelVersion: calibration.modelVersion,
+            trainedAt: calibration.trainedAt,
+            samples: calibration.sampleCount,
+          }
+        : null,
       peakMinutes: peak.minutes,
       floodPeak: flood?.peak || null,
       // What the alert channel contributed, so a high forecast can be traced to
@@ -1090,6 +1117,9 @@ export async function listActiveCells(filters = {}) {
     'telemetryStats.lastObservedAt': { $gte: cutoff },
   };
 
+  if (Array.isArray(filters.cityCodes) && filters.cityCodes.length) {
+    query.cityCode = { $in: filters.cityCodes };
+  }
   if (filters.riskLevel) {
     query.riskLevel = filters.riskLevel.toUpperCase();
   }
@@ -1107,7 +1137,7 @@ export async function listActiveCells(filters = {}) {
 /**
  * Returns aggregated statistical summary of risk distribution across the city.
  */
-export async function getRiskDistributionSummary() {
+export async function getRiskDistributionSummary(filters = {}) {
   const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const threshold = await getRiskThreshold();
 
@@ -1117,6 +1147,9 @@ export async function getRiskDistributionSummary() {
     lastUpdated: { $gte: cutoff },
     'telemetryStats.lastObservedAt': { $gte: cutoff },
   };
+  if (Array.isArray(filters.cityCodes) && filters.cityCodes.length) {
+    activeMatch.cityCode = { $in: filters.cityCodes };
+  }
 
   const [aggregation, totalCells] = await Promise.all([
     SpatialCell.aggregate([

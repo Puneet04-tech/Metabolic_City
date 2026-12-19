@@ -46,12 +46,12 @@ export function startWorkers() {
   const riskWorker = new Worker(
     'risk-calculation',
     async (job) => {
-      const { h3Index, telemetry } = job.data;
+      const { h3Index } = job.data;
       console.log(`[Job Queue] Processing risk calculation for ${h3Index}`);
       
       // Import dynamically to avoid circular dependencies
-      const { processTelemetryToCells } = await import('../engine/risk.js');
-      const result = await processTelemetryToCells([telemetry]);
+      const { recalculateCell } = await import('../engine/risk.js');
+      const result = await recalculateCell(h3Index);
       
       // Invalidate cache for this cell
       await invalidateCellCache(h3Index);
