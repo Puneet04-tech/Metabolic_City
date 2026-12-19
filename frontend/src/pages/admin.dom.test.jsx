@@ -17,6 +17,7 @@ vi.mock('../api.js', () => ({
 const { default: Admin } = await import('./Admin.jsx');
 const { default: ThresholdForm } = await import('../components/admin/ThresholdForm');
 const { default: UsersPanel } = await import('../components/admin/UsersPanel');
+const { default: EnvCheckPanel } = await import('../components/Admin/EnvCheckPanel');
 const { default: StatusDot } = await import('../components/ui/StatusDot/StatusDot');
 
 const renderAt = (ui, path = '/admin') =>
@@ -149,6 +150,61 @@ describe('UsersPanel', () => {
 
     await waitFor(() => expect(screen.queryByText('Asha Rao')).toBeNull());
     expect(screen.getByText('Vikram Das')).toBeTruthy();
+  });
+});
+
+describe('EnvCheckPanel', () => {
+  beforeEach(() => {
+    apiRequest.mockReset();
+    apiRequest.mockResolvedValue({
+      generatedAt: '2026-12-19T10:00:00.000Z',
+      python: { reachable: true, error: null },
+      summary: {
+        total: 2,
+        ok: 1,
+        requiredTotal: 1,
+        requiredOk: 1,
+        optionalTotal: 1,
+        optionalOk: 0,
+      },
+      checks: [
+        {
+          service: 'node',
+          key: 'JWT_SECRET',
+          aliases: [],
+          group: 'Core & URLs',
+          required: true,
+          ok: true,
+          source: 'set',
+          hint: 'Session signing key.',
+        },
+        {
+          service: 'python',
+          key: 'OPENAI_API_KEY',
+          aliases: [],
+          group: 'Optional OpenAI fallback',
+          required: false,
+          ok: false,
+          source: 'missing',
+          hint: 'Optional.',
+        },
+      ],
+    });
+  });
+
+  it('shows true and false checks and rechecks on button click', async () => {
+    renderAt(<EnvCheckPanel />);
+
+    await waitFor(() => expect(screen.getByText('JWT_SECRET')).toBeTruthy());
+    expect(screen.getByText('OPENAI_API_KEY')).toBeTruthy();
+    expect(screen.getAllByText('True').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('False').length).toBeGreaterThan(0);
+    expect(screen.getByText('1 / 1')).toBeTruthy();
+    expect(apiRequest).toHaveBeenCalledWith('/v1/system/env-check');
+
+    const { fireEvent } = await import('@testing-library/react');
+    fireEvent.click(screen.getByRole('button', { name: /Check environment/ }));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledTimes(2));
   });
 });
 

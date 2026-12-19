@@ -13,6 +13,7 @@ from .config import settings
 from .data_quality import telemetry_quality
 from .forecast_ml import model_status as forecast_model_status, train_and_store as train_forecast_model
 from .db import db, json_safe, ping, server_role
+from .env_check import env_check as env_check_status
 from .h3_service import all_cell_documents, cell_document, critical_hubs, graph_analysis, multi_resolution
 from .memory_service import build_memory
 from .rag_service import rebuild_knowledge, retrieve
@@ -294,6 +295,12 @@ def run_incident_agents(incident_id: str, act: bool = False) -> dict[str, Any]:
 @app.get("/v1/forecast/status")
 def forecast_status() -> dict[str, Any]:
     return forecast_model_status()
+
+
+@app.get("/v1/env-check")
+def env_check() -> dict[str, Any]:
+    """Boolean env status only; never returns secret values."""
+    return env_check_status()
 
 
 @app.post("/v1/forecast/train")

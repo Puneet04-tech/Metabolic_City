@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/shell/AppShell/AppShell';
 import AdminNav from '../components/Admin/AdminNav';
+import EnvCheckPanel from '../components/Admin/EnvCheckPanel';
 import PerformancePanel from '../components/Admin/PerformancePanel';
 import QrPanel from '../components/Admin/QrPanel';
 import ThresholdForm from '../components/Admin/ThresholdForm';
@@ -16,6 +17,7 @@ const SECTIONS = [
   { id: 'users', label: 'Users' },
   { id: 'qr', label: 'QR codes' },
   { id: 'system', label: 'System performance' },
+  { id: 'env', label: 'Env check' },
 ];
 
 export default function Admin() {
@@ -53,6 +55,7 @@ export default function Admin() {
           {section === 'users' ? <UsersPanel /> : null}
           {section === 'qr' ? <QrPanel cityCode={user.cityCode} /> : null}
           {section === 'system' ? <PerformancePanel /> : null}
+          {section === 'env' ? <EnvCheckPanel /> : null}
         </div>
       </div>
     </AppShell>

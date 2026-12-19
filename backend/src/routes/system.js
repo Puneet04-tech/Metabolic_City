@@ -5,11 +5,20 @@ import { getSourceHealth } from '../services/sourceHealth.js';
 import { getAlertSummary } from '../services/alertService.js';
 import { getForecastAccuracy } from '../services/forecastAudit.js';
 import { trainForecastModel } from '../services/forecastModel.js';
+import { getEnvCheck } from '../services/envCheck.js';
 import { getConnectionStats } from '../services/streamManager.js';
 import { streamClientCount } from '../engine/stream.js';
 import { cityCodesFor, isAdmin } from '../utils/cityScope.js';
 
 const router = express.Router();
+
+router.get('/env-check', protect, authorize('admin'), async (req, res, next) => {
+  try {
+    return res.json(await getEnvCheck());
+  } catch (error) {
+    return next(error);
+  }
+});
 
 router.get('/sources', protect, authorize('operator', 'admin'), async (req, res, next) => {
   try {
