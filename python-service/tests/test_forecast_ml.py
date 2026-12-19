@@ -209,6 +209,30 @@ class FeatureTest(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertAlmostEqual(rows[0]["residual"], 1.0)
 
+    def test_split_keeps_all_points_of_a_snapshot_in_one_window(self) -> None:
+        snapshots = _signal_snapshots(80)
+        rows = forecast_ml.build_training_rows(snapshots)
+        split = forecast_ml.split_rows_by_snapshot(rows)
+        self.assertIsNotNone(split)
+        train_rows, validation_rows, test_rows = split
+        self.assertEqual(len(train_rows) + len(validation_rows) + len(test_rows), len(rows))
+
+        window_by_snapshot: dict[int, str] = {}
+        for name, window in (
+            ("train", train_rows),
+            ("validation", validation_rows),
+            ("test", test_rows),
+        ):
+            for row in window:
+                snapshot_id = row["snapshot"]
+                if snapshot_id in window_by_snapshot:
+                    self.assertEqual(window_by_snapshot[snapshot_id], name)
+                else:
+                    window_by_snapshot[snapshot_id] = name
+        self.assertEqual(len(window_by_snapshot), 80)
+        for window in (train_rows, validation_rows, test_rows):
+            self.assertTrue(window)
+
     def test_forward_pass_is_bounded_and_matches_manual_math(self) -> None:
         document = {
             "featureMean": [0.0] * 6,

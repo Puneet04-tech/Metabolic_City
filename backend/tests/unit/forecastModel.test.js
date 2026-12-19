@@ -1,9 +1,11 @@
 import {
   FEATURE_NAMES,
   applyCalibration,
+  buildTrainingRows,
   featuresForPoint,
   isUsableCalibration,
   mlpOutput,
+  splitTrainingRows,
   trainCalibrationFromSnapshots,
   trainForecastModel,
 } from '../../src/services/forecastModel.js';
@@ -92,6 +94,49 @@ describe('forecast calibration model', () => {
     expect(result.coefficients).toHaveLength(FEATURE_NAMES.length);
     expect(result.alpha).toBeGreaterThan(0);
     expect(result.alpha).toBeLessThan(1);
+  });
+
+  it('keeps all points of a snapshot in one split window', () => {
+    const snapshots = makeSnapshots(80, ({ index, minutes }) => {
+      const base = clamp(2 + ((index * 7) % 70) / 10);
+      const actual = clamp(0.55 * base + 0.8);
+      return {
+        minutes,
+        baseRisk: base,
+        risk: base,
+        floodRisk: 2,
+        alertRisk: 0,
+        mobility: base * 0.5,
+        climate: base * 0.4,
+        actualRisk: actual,
+        verification: 'VERIFIED',
+        // Target times interleave between snapshots.
+        at: new Date(
+          new Date('2026-11-01T00:00:00.000Z').getTime() + index * 10 * 60000 + minutes * 60000
+        ),
+      };
+    });
+    const rows = buildTrainingRows(snapshots);
+    const split = splitTrainingRows(rows);
+    expect(split).not.toBeNull();
+    expect(split.train.length + split.validation.length + split.test.length).toBe(rows.length);
+
+    const windowBySnapshot = new Map();
+    for (const [name, window] of [
+      ['train', split.train],
+      ['validation', split.validation],
+      ['test', split.test],
+    ]) {
+      expect(window.length).toBeGreaterThan(0);
+      for (const row of window) {
+        if (windowBySnapshot.has(row.snapshot)) {
+          expect(windowBySnapshot.get(row.snapshot)).toBe(name);
+        } else {
+          windowBySnapshot.set(row.snapshot, name);
+        }
+      }
+    }
+    expect(windowBySnapshot.size).toBe(80);
   });
 
   it('rejects a window where the base forecast is already perfect', () => {

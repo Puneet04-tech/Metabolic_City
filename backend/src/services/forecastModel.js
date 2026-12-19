@@ -175,8 +175,16 @@ export function fitRidge(rows, lambda = RIDGE_LAMBDA) {
 /** Turn verified snapshot documents into training rows. */
 export function buildTrainingRows(snapshots) {
   const rows = [];
-  for (const snapshot of snapshots || []) {
-    const snapshotAt = snapshot?.generatedAt ? new Date(snapshot.generatedAt).getTime() : 0;
+  const ordered = (snapshots || [])
+    .map((snapshot, index) => ({
+      snapshot,
+      index,
+      snapshotAt: snapshot?.generatedAt ? new Date(snapshot.generatedAt).getTime() : 0,
+    }))
+    .sort((left, right) => left.snapshotAt - right.snapshotAt || left.index - right.index);
+  for (let snapshotOrder = 0; snapshotOrder < ordered.length; snapshotOrder += 1) {
+    const { snapshot, snapshotAt } = ordered[snapshotOrder];
+    const safeSnapshotAt = Number.isFinite(snapshotAt) ? snapshotAt : 0;
     for (const point of snapshot?.points || []) {
       if (point?.verification !== 'VERIFIED') continue;
       const actual = Number(point.actualRisk);
@@ -184,17 +192,69 @@ export function buildTrainingRows(snapshots) {
       if (!Number.isFinite(actual) || !Number.isFinite(base)) continue;
       const clampedBase = clamp(base, 0, 10);
       const clampedActual = clamp(actual, 0, 10);
-      const pointAt = point.at ? new Date(point.at).getTime() : snapshotAt;
+      const pointAt = point.at ? new Date(point.at).getTime() : safeSnapshotAt;
       rows.push({
         features: featuresForPoint({ ...point, baseRisk: base }),
         base: clampedBase,
         actual: clampedActual,
         residual: clampedActual - clampedBase,
         at: Number.isFinite(pointAt) ? pointAt : 0,
+        snapshot: snapshotOrder,
+        snapshotAt: safeSnapshotAt,
       });
     }
   }
   return rows.sort((left, right) => left.at - right.at);
+}
+
+/** Keep every point of one snapshot in the same time-ordered window. */
+export function splitTrainingRows(rows) {
+  const ordered = [...rows].sort(
+    (left, right) =>
+      (left.snapshotAt || 0) - (right.snapshotAt || 0) ||
+      (left.snapshot || 0) - (right.snapshot || 0)
+  );
+  const groups = [];
+  for (const row of ordered) {
+    const last = groups[groups.length - 1];
+    const previous = last?.[0];
+    if (
+      !previous ||
+      previous.snapshotAt !== row.snapshotAt ||
+      previous.snapshot !== row.snapshot
+    ) {
+      groups.push([row]);
+    } else {
+      last.push(row);
+    }
+  }
+  if (groups.length < 3) return null;
+
+  const total = rows.length;
+  const validationTarget = Math.max(MIN_VALIDATION, Math.floor(total * VALIDATION_SHARE));
+  const testTarget = Math.max(MIN_VALIDATION, Math.floor(total * TEST_SHARE));
+
+  const testGroups = [];
+  let testCount = 0;
+  while (groups.length > 2 && testCount < testTarget) {
+    const group = groups.pop();
+    testGroups.unshift(group);
+    testCount += group.length;
+  }
+
+  const validationGroups = [];
+  let validationCount = 0;
+  while (groups.length > 1 && validationCount < validationTarget) {
+    const group = groups.pop();
+    validationGroups.unshift(group);
+    validationCount += group.length;
+  }
+
+  const train = groups.flat();
+  const validation = validationGroups.flat();
+  const test = testGroups.flat();
+  if (Math.min(train.length, validation.length, test.length) < MIN_VALIDATION) return null;
+  return { train, validation, test };
 }
 
 function calibratedRisk(base, features, coefficients, alpha) {
@@ -266,16 +326,11 @@ export function trainCalibrationFromSnapshots(snapshots) {
     return { trained: false, reason: 'not-enough-verified-points', samples: rows.length };
   }
 
-  const validationCount = Math.max(MIN_VALIDATION, Math.floor(rows.length * VALIDATION_SHARE));
-  const testCount = Math.max(MIN_VALIDATION, Math.floor(rows.length * TEST_SHARE));
-  const trainCount = rows.length - validationCount - testCount;
-  if (trainCount < MIN_VALIDATION) {
+  const split = splitTrainingRows(rows);
+  if (!split) {
     return { trained: false, reason: 'not-enough-training-points', samples: rows.length };
   }
-
-  const trainRows = rows.slice(0, trainCount);
-  const validationRows = rows.slice(trainCount, trainCount + validationCount);
-  const testRows = rows.slice(trainCount + validationCount);
+  const { train: trainRows, validation: validationRows, test: testRows } = split;
   const coefficients = fitRidge(trainRows);
   if (!coefficients) {
     return { trained: false, reason: 'fit-failed', samples: rows.length };

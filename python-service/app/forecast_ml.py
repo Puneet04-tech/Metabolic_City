@@ -87,7 +87,18 @@ def features_for_point(point: dict[str, Any] | None) -> list[float]:
 
 def build_training_rows(snapshots: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for snapshot in snapshots or []:
+    raw = list(snapshots or [])
+    ordered = sorted(
+        range(len(raw)),
+        key=lambda index: (
+            to_datetime(raw[index].get("generatedAt")).timestamp()
+            if to_datetime(raw[index].get("generatedAt"))
+            else 0.0,
+            index,
+        ),
+    )
+    for snapshot_order, index in enumerate(ordered):
+        snapshot = raw[index]
         snapshot_at = to_datetime(snapshot.get("generatedAt"))
         for point in snapshot.get("points") or []:
             if point.get("verification") != "VERIFIED":
@@ -113,10 +124,55 @@ def build_training_rows(snapshots: list[dict[str, Any]] | None) -> list[dict[str
                     "actual": clamped_actual,
                     "residual": clamped_actual - clamped_base,
                     "at": point_at.timestamp() if point_at else 0.0,
+                    "snapshot": snapshot_order,
+                    "snapshotAt": snapshot_at.timestamp() if snapshot_at else 0.0,
                 }
             )
     rows.sort(key=lambda row: row["at"])
     return rows
+
+
+def split_rows_by_snapshot(
+    rows: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]] | None:
+    """Keep every point of one snapshot in the same time-ordered window."""
+    ordered = sorted(
+        rows, key=lambda row: (row.get("snapshotAt", 0.0), row.get("snapshot", 0))
+    )
+    groups: list[list[dict[str, Any]]] = []
+    for row in ordered:
+        key = (row.get("snapshotAt", 0.0), row.get("snapshot", 0))
+        if not groups or groups[-1][0].get("snapshot", 0) != key[1] or groups[-1][0].get("snapshotAt", 0.0) != key[0]:
+            groups.append([row])
+        else:
+            groups[-1].append(row)
+    if len(groups) < 3:
+        return None
+
+    total = len(rows)
+    validation_target = max(MIN_VALIDATION, int(total * VALIDATION_SHARE))
+    test_target = max(MIN_VALIDATION, int(total * TEST_SHARE))
+
+    test_groups: list[list[dict[str, Any]]] = []
+    test_count = 0
+    while len(groups) > 2 and test_count < test_target:
+        group = groups.pop()
+        test_groups.insert(0, group)
+        test_count += len(group)
+
+    validation_groups: list[list[dict[str, Any]]] = []
+    validation_count = 0
+    while len(groups) > 1 and validation_count < validation_target:
+        group = groups.pop()
+        validation_groups.insert(0, group)
+        validation_count += len(group)
+
+    train_rows = [row for group in groups for row in group]
+    validation_rows = [row for group in validation_groups for row in group]
+    test_rows = [row for group in test_groups for row in group]
+    if min(len(train_rows), len(validation_rows), len(test_rows)) < MIN_VALIDATION:
+        return None
+    return train_rows, validation_rows, test_rows
 
 
 def _init_layers(rng: np.random.Generator, sizes: list[int]) -> list[list[np.ndarray]]:
@@ -274,19 +330,15 @@ def train_calibration_from_snapshots(
     if len(rows) < MIN_SAMPLES:
         return {"trained": False, "reason": "not-enough-verified-points", "samples": len(rows)}
 
-    validation_count = max(MIN_VALIDATION, int(len(rows) * VALIDATION_SHARE))
-    test_count = max(MIN_VALIDATION, int(len(rows) * TEST_SHARE))
-    train_count = len(rows) - validation_count - test_count
-    if train_count < MIN_VALIDATION:
+    split = split_rows_by_snapshot(rows)
+    if split is None:
         return {"trained": False, "reason": "not-enough-training-points", "samples": len(rows)}
+    train_rows, validation_rows, test_rows = split
+    train_count = len(train_rows)
 
-    train_rows = rows[:train_count]
-    validation_rows = rows[train_count : train_count + validation_count]
-    test_rows = rows[train_count + validation_count :]
-
-    x_all = np.asarray([row["features"] for row in rows], dtype=np.float64)
-    mean = x_all[:train_count].mean(axis=0)
-    std = x_all[:train_count].std(axis=0)
+    x_all = np.asarray([row["features"] for row in train_rows], dtype=np.float64)
+    mean = x_all.mean(axis=0)
+    std = x_all.std(axis=0)
     std = np.where(std < 1e-6, 1.0, std)
 
     x_train = (np.asarray([row["features"] for row in train_rows], dtype=np.float64) - mean) / std
