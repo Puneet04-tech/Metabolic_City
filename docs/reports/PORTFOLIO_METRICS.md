@@ -7,11 +7,20 @@ claims in the older October 2026 reports.
 
 | Check | Result | How to run |
 |---|---|---|
-| Backend unit tests | 17 suites, 136 tests passed | `cd backend && npm run test:unit` |
-| Backend integration tests (local MongoDB) | 1 suite, 2 tests passed | `cd backend && npm run test:integration` |
-| Python tests | 75 tests passed | `cd python-service && .venv/Scripts/python.exe -m unittest discover -s tests -t .` |
-| Frontend tests | 13 files, 161 tests passed | `cd frontend && npm test` |
+| Backend unit tests | 19 suites, 142 tests passed | `cd backend && npm run test:unit` |
+| Backend integration tests (local MongoDB) | 1 suite, 3 tests passed | `cd backend && npm run test:integration` |
+| Python tests | 78 tests passed | `cd python-service && .venv/Scripts/python.exe -m unittest discover -s tests -t .` |
+| Frontend tests | 14 files, 165 tests passed | `cd frontend && npm test` |
 | Frontend build | Passed | `cd frontend && npm run build` |
+
+## Upgrade pass (20 December 2026)
+
+- Email approval: optional operator note (stored on the approval and audit log), public pages send `no-store`/`no-referrer`/`noindex`, decision POST is rate limited to 30 per minute per IP, and `GET /api/v1/approval/requests` gives operators a sanitized queue with time left. The operator console shows a pending-approvals card. Integration tests cover approve, reject with note, replay blocking and expiry; frontend tests cover the pending-approvals card.
+- Admin weights: dry-run now returns band transitions, changed-cell count, average movement, largest increase/decrease and per-city counts. The admin preview uses these summary fields. Unit tests cover the summary helper.
+- Retrieval: short field wording is expanded with domain synonyms before lexical scoring; `queryExpansion` reports the added terms. Three new RAG unit tests cover expansion, and the offline evaluation includes six paraphrased retrieval queries.
+- Field tasks: `GET /api/v1/field/summary` returns open and stale counts, resolved tasks in 30 days and average resolution time; the field board shows this strip when the endpoint is available. Unit tests cover the summary helper and a frontend test covers the summary strip.
+- CI: Python job now also runs `python -m compileall -q app` before tests.
+- Spatial roll-ups: neighbourhood and city levels use the shared `classifyRiskLevel` and active admin threshold, not a fixed threshold.
 
 ## Offline AI evaluation
 
@@ -21,7 +30,7 @@ Command (from `python-service`):
 .venv/Scripts/python.exe -c "from app.evaluation import run_evaluation; import json; print(json.dumps(run_evaluation(), indent=2))"
 ```
 
-The suite is deterministic, offline, and needs no API keys. It generates 227
+The suite is deterministic, offline, and needs no API keys. It generates 233
 cases from fixed specifications. Results from the local run on 20 December 2026:
 
 | Metric | Cases | Score | Threshold |
@@ -31,8 +40,8 @@ cases from fixed specifications. Results from the local run on 20 December 2026:
 | Resource exact match (full list equals expected list) | 48 | 1.00 | 1.00 |
 | Agent routing accuracy (threshold, enabled flag, severity) | 48 | 1.00 | 1.00 |
 | Brief guard accuracy (conflicting priority or risk is rejected) | 24 | 1.00 | 1.00 |
-| Retrieval recall@3 (labelled corpus of 9 incidents and 10 SOPs) | 6 | 1.00 | 1.00 |
-| Total evaluation runtime, single run | 227 cases | about 15 ms | n/a |
+| Retrieval recall@3 (labelled corpus of 9 incidents and 10 SOPs, including six paraphrases) | 12 | 1.00 | 1.00 |
+| Total evaluation runtime, single run | 233 cases | about 15 ms | n/a |
 
 These are fixed generated tests. They catch regressions in routing, resource
 choice, brief safety, and ranking. They are not a claim of accuracy on real
@@ -53,7 +62,7 @@ Windows laptop. Results from 20 December 2026:
 |---|---|---|---|---|---|---|
 | Node `GET /health` | 1000 / 20 | 0 | 3288 | 5.2 ms | 11.8 ms | 20.9 ms |
 | Python `GET /health` | 1000 / 20 | 0 | 338 | 54.4 ms | 92.3 ms | 116.3 ms |
-| Python `GET /v1/evaluation/status` (fresh 227-case run) | 100 / 10 | 0 | 30.6 | 314.8 ms | 438.4 ms | 475.0 ms |
+| Python `GET /v1/evaluation/status` (fresh offline evaluation run, 227 cases at measurement time) | 100 / 10 | 0 | 30.6 | 314.8 ms | 438.4 ms | 475.0 ms |
 | Python `POST /v1/evaluation/run` (run plus DB store) | 50 / 5 | 0 | 27.3 | 170.6 ms | 290.1 ms | 301.8 ms |
 
 How to repeat:

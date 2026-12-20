@@ -95,8 +95,15 @@ describe('ThresholdForm', () => {
     apiRequest.mockImplementation((path, options) => {
       if (options?.method === 'POST') {
         return Promise.resolve({
-          criticalCountCurrent: 4,
-          criticalCountProjected: 9,
+          summary: {
+            totalEvaluated: 1,
+            changedCells: 1,
+            currentCriticalCount: 4,
+            projectedCriticalCount: 9,
+            averageAbsoluteDelta: 0.42,
+            maxIncrease: 1.2,
+            maxDecrease: -0.2,
+          },
           preview: [
             {
               h3Index: '883d914f17bffff',
@@ -118,6 +125,10 @@ describe('ThresholdForm', () => {
 
     await waitFor(() => expect(screen.getByText('Critical after')).toBeTruthy());
     expect(screen.getByText('Cells changing band')).toBeTruthy();
+    expect(screen.getByText('Average movement')).toBeTruthy();
+    expect(screen.getByText('0.42')).toBeTruthy();
+    expect(screen.getByText('Largest increase')).toBeTruthy();
+    expect(screen.getByText('+1.20')).toBeTruthy();
   });
 });
 

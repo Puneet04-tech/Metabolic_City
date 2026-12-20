@@ -32,6 +32,7 @@ export default function FieldTasks() {
   const [pending, setPending] = useState(0);
   const [position, setPosition] = useState(null);
   const [syncing, setSyncing] = useState(false);
+  const [summary, setSummary] = useState(null);
 
   const navigate = useNavigate();
   const user = getStoredUser();
@@ -54,10 +55,21 @@ export default function FieldTasks() {
     setPending(await getPendingFieldUpdates());
   }, []);
 
+  const loadSummary = useCallback(async () => {
+    try {
+      const data = await apiRequest('/v1/field/summary');
+      setSummary(data && typeof data === 'object' ? data : null);
+    } catch {
+      // The board still works when the optional summary is unavailable.
+      setSummary(null);
+    }
+  }, []);
+
   useEffect(() => {
     load();
     refreshPending();
-  }, [load, refreshPending]);
+    loadSummary();
+  }, [load, refreshPending, loadSummary]);
 
   // The crew's position is only requested when the distance sort is chosen.
   useEffect(() => {
@@ -151,6 +163,21 @@ export default function FieldTasks() {
             {tasks.length} open task{tasks.length === 1 ? '' : 's'}
           </p>
         </div>
+
+        {summary?.open && Number.isFinite(Number(summary.open.total)) ? (
+          <p className={styles.summaryStrip} aria-label="Field summary">
+            <span><strong>{summary.open.total}</strong> open</span>
+            <span><strong>{summary.open.stale ?? 0}</strong> stale</span>
+            <span>
+              <strong>{summary.resolvedLast30Days ?? 0}</strong> resolved in 30 days
+            </span>
+            {Number.isFinite(Number(summary.averageResolutionMinutes)) ? (
+              <span>
+                average <strong>{summary.averageResolutionMinutes} min</strong>
+              </span>
+            ) : null}
+          </p>
+        ) : null}
 
         {loading && !tasks.length ? (
           <div className={styles.list}>

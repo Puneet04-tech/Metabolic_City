@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../components/ui/Toast/Toast';
@@ -137,6 +137,25 @@ describe('FieldTasks', () => {
     apiRequest.mockResolvedValue({ count: 0, incidents: [] });
     renderAt(<FieldTasks />, '/field');
     await waitFor(() => expect(screen.getByText('No open tasks')).toBeTruthy());
+  });
+
+  it('shows the field summary when available', async () => {
+    apiRequest.mockImplementation((path) => {
+      if (path === '/v1/field/summary') {
+        return Promise.resolve({
+          open: { total: 2, stale: 1, byStatus: {} },
+          resolvedLast30Days: 5,
+          averageResolutionMinutes: 42,
+        });
+      }
+      return Promise.resolve({ count: tasks.length, incidents: tasks });
+    });
+    renderAt(<FieldTasks />, '/field');
+    const strip = await screen.findByLabelText('Field summary');
+    expect(within(strip).getByText('2')).toBeTruthy();
+    expect(within(strip).getByText('1')).toBeTruthy();
+    expect(within(strip).getByText('5')).toBeTruthy();
+    expect(within(strip).getByText('42 min')).toBeTruthy();
   });
 
   it('shows an error state with a retry', async () => {

@@ -1,11 +1,31 @@
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import {
   decideEmailApproval,
   escapeHtml,
   getApprovalByToken,
+  listApprovalRequests,
 } from '../services/emailApproval.js';
+import { protect, authorize } from '../middleware/auth.js';
 
 const router = express.Router();
+
+const decisionLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many approval attempts. Wait a minute and try again.' },
+});
+
+// Pages under this router carry a one-time token in the URL or show a
+// decision. Never cache them, never leak the URL as a referrer, never index.
+router.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('Referrer-Policy', 'no-referrer');
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  next();
+});
 
 function layout(title, body) {
   return `<!doctype html>
@@ -13,6 +33,7 @@ function layout(title, body) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
 <title>${escapeHtml(title)}</title>
 <style>
   body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #f4f7f6; color: #14211d; }
@@ -23,7 +44,10 @@ function layout(title, body) {
   th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #edf2f0; vertical-align: top; }
   th { width: 38%; color: #52645e; font-weight: 500; }
   .message { padding: 12px; background: #f7faf9; border-left: 4px solid #2f7d62; border-radius: 4px; white-space: pre-wrap; }
-  form { display: inline-block; margin: 12px 12px 0 0; }
+  form { margin: 12px 0 0; }
+  label { display: block; margin-bottom: 5px; color: #52645e; font-size: .9rem; }
+  textarea { box-sizing: border-box; width: 100%; min-height: 64px; padding: 8px; border: 1px solid #c9d7d1; border-radius: 8px; font: inherit; resize: vertical; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
   button { border: 0; border-radius: 8px; padding: 12px 18px; font-size: 1rem; font-weight: 600; cursor: pointer; }
   .approve { background: #1f7a5a; color: #fff; }
   .reject { background: #fff; color: #8a2b2b; border: 1px solid #d9b4b4; }
@@ -39,6 +63,9 @@ function layout(title, body) {
 function summaryRows(request) {
   const proposal = request.proposal || {};
   const resources = (proposal.recommendedResources || []).join(', ') || 'Field inspection';
+  const note = request.decisionNote
+    ? `<tr><th>Operator note</th><td>${escapeHtml(request.decisionNote)}</td></tr>`
+    : '';
   return `<table>
     <tr><th>H3 cell</th><td>${escapeHtml(request.h3Index)}</td></tr>
     <tr><th>City</th><td>${escapeHtml(request.cityCode || 'unknown')}</td></tr>
@@ -47,10 +74,24 @@ function summaryRows(request) {
     <tr><th>Category</th><td>${escapeHtml(proposal.category || 'municipal-hazard')}</td></tr>
     <tr><th>Resources</th><td>${escapeHtml(resources)}</td></tr>
     <tr><th>Crew on standby</th><td>${escapeHtml(proposal.crewName || 'next active crew')}</td></tr>
+    ${note}
   </table>
   <p><strong>Message the crew will get</strong></p>
   <div class="message">${escapeHtml(proposal.dispatchMessage || 'Field inspection required.')}</div>`;
 }
+
+/**
+ * Sanitized approval queue for the operator console. It never returns a token
+ * hash, raw token, or recipient email address.
+ */
+router.get('/requests', protect, authorize('operator', 'admin'), async (req, res, next) => {
+  try {
+    const data = await listApprovalRequests({ cityCode: req.user.cityCode || null });
+    return res.json(data);
+  } catch (error) {
+    return next(error);
+  }
+});
 
 router.get('/:token', async (req, res, next) => {
   try {
@@ -85,12 +126,12 @@ router.get('/:token', async (req, res, next) => {
       ${summaryRows(request)}
       <p>If you approve, the incident is marked approved by you, the crew is assigned, the status changes to <strong>DISPATCHED</strong>, and the crew gets the message by SMS and email.</p>
       <form method="post" action="${action}">
-        <input type="hidden" name="decision" value="approve">
-        <button class="approve" type="submit">Approve and dispatch</button>
-      </form>
-      <form method="post" action="${action}">
-        <input type="hidden" name="decision" value="reject">
-        <button class="reject" type="submit">Reject</button>
+        <label for="decision-note">Note for the audit record (optional)</label>
+        <textarea id="decision-note" name="note" maxlength="500" rows="2" placeholder="Example: pump truck is already on the way"></textarea>
+        <div class="actions">
+          <button class="approve" type="submit" name="decision" value="approve">Approve and dispatch</button>
+          <button class="reject" type="submit" name="decision" value="reject">Reject</button>
+        </div>
       </form>
       <p class="muted">This link works once. It expires at ${escapeHtml(new Date(request.expiresAt).toISOString())}.</p>`;
     return res.type('html').send(layout('Operator approval', body));
@@ -99,10 +140,13 @@ router.get('/:token', async (req, res, next) => {
   }
 });
 
-router.post('/:token/decide', async (req, res, next) => {
+router.post('/:token/decide', decisionLimiter, async (req, res, next) => {
   try {
     const decision = String(req.body?.decision || '').toLowerCase();
-    const result = await decideEmailApproval(req.params.token, decision, { ip: req.ip });
+    const result = await decideEmailApproval(req.params.token, decision, {
+      ip: req.ip,
+      note: req.body?.note,
+    });
     if (!result.ok) {
       return res
         .status(result.code || 400)
@@ -129,6 +173,7 @@ router.post('/:token/decide', async (req, res, next) => {
           <tr><th>SMS to crew</th><td>${result.sms?.sent ? 'Sent' : `Not sent (${escapeHtml(result.sms?.reason || result.sms?.error || 'unavailable')})`}</td></tr>
           <tr><th>Email to crew</th><td>${result.email?.sent ? 'Sent' : `Not sent (${escapeHtml(result.email?.reason || result.email?.error || 'unavailable')})`}</td></tr>
         </table>
+        ${result.request?.decisionNote ? `<p><strong>Operator note</strong></p><div class="message">${escapeHtml(result.request.decisionNote)}</div>` : ''}
         <p><strong>Dispatch message</strong></p>
         <div class="message">${escapeHtml(result.dispatchText || '')}</div>`
       )

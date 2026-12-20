@@ -191,6 +191,36 @@ RETRIEVAL_CASES = [
         "query": "fallen tree storm blocked road cutting",
         "expected": "incident-fallen-tree",
     },
+    {
+        "name": "flood-puddle-paraphrase",
+        "query": "deep puddle after rain near the underpass",
+        "expected": "incident-same-cell-flood",
+    },
+    {
+        "name": "flood-standing-water-paraphrase",
+        "query": "flooded low-lying street with standing water",
+        "expected": "incident-same-cell-flood",
+    },
+    {
+        "name": "traffic-gridlock-paraphrase",
+        "query": "gridlock and vehicles stuck near the flyover",
+        "expected": "incident-traffic-same",
+    },
+    {
+        "name": "garbage-trash-paraphrase",
+        "query": "trash dumping near the school",
+        "expected": "incident-garbage",
+    },
+    {
+        "name": "power-blackout-paraphrase",
+        "query": "blackout at the district hospital",
+        "expected": "incident-transformer",
+    },
+    {
+        "name": "tree-branch-paraphrase",
+        "query": "branch and debris blocking the main road after storm",
+        "expected": "incident-fallen-tree",
+    },
 ]
 
 

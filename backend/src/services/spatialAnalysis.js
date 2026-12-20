@@ -1,5 +1,6 @@
 import * as h3 from 'h3-js';
 import { SpatialCell } from '../models/SpatialCell.js';
+import { classifyRiskLevel, getRiskThreshold } from '../engine/risk.js';
 
 /**
  * Spatial Analysis Service
@@ -35,7 +36,10 @@ async function getNeighborhoodRisk(h3Index) {
   const parentH3 = h3.cellToParent(h3Index, 6);
   const children = h3.cellToChildren(parentH3, 8);
   
-  const cells = await SpatialCell.find({ h3Index: { $in: children } });
+  const [cells, threshold] = await Promise.all([
+    SpatialCell.find({ h3Index: { $in: children } }),
+    getRiskThreshold(),
+  ]);
   const avgRisk = cells.length > 0 
     ? cells.reduce((sum, cell) => sum + cell.compositeRisk, 0) / cells.length 
     : 0;
@@ -43,7 +47,7 @@ async function getNeighborhoodRisk(h3Index) {
   return {
     h3Index: parentH3,
     risk: avgRisk,
-    level: getRiskLevel(avgRisk),
+    level: classifyRiskLevel(avgRisk, threshold),
     cellCount: cells.length,
   };
 }
@@ -55,7 +59,10 @@ async function getCityRisk(h3Index) {
   const parentH3 = h3.cellToParent(h3Index, 4);
   const children = h3.cellToChildren(parentH3, 8);
   
-  const cells = await SpatialCell.find({ h3Index: { $in: children } });
+  const [cells, threshold] = await Promise.all([
+    SpatialCell.find({ h3Index: { $in: children } }),
+    getRiskThreshold(),
+  ]);
   const avgRisk = cells.length > 0 
     ? cells.reduce((sum, cell) => sum + cell.compositeRisk, 0) / cells.length 
     : 0;
@@ -63,7 +70,7 @@ async function getCityRisk(h3Index) {
   return {
     h3Index: parentH3,
     risk: avgRisk,
-    level: getRiskLevel(avgRisk),
+    level: classifyRiskLevel(avgRisk, threshold),
     cellCount: cells.length,
   };
 }
@@ -212,16 +219,6 @@ function getRecommendation(trend, volatility) {
     return 'unstable-investigate';
   }
   return 'stable-normal-operations';
-}
-
-/**
- * Get risk level from numeric score
- */
-function getRiskLevel(risk) {
-  if (risk >= 7) return 'CRITICAL';
-  if (risk >= 5) return 'HIGH';
-  if (risk >= 3) return 'MODERATE';
-  return 'LOW';
 }
 
 /**

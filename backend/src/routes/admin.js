@@ -4,6 +4,7 @@ import { protect, authorize } from '../middleware/auth.js';
 import { ConfigWeights } from '../models/ConfigWeights.js';
 import { SpatialCell } from '../models/SpatialCell.js';
 import { classifyRiskLevel, getActiveWeights, getRiskThreshold, recalculateAllActiveCells } from '../engine/risk.js';
+import { buildWeightPreview } from '../utils/weightPreview.js';
 import { User } from '../models/User.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { isSameCity, getCityCodeVariants } from '../services/cityConfig.js';
@@ -59,34 +60,12 @@ router.post('/weights/dry-run', protect, authorize('admin'), async (req, res, ne
     const weights = parseWeights(req.body);
     const threshold = req.body?.threshold != null ? parseThreshold(req.body.threshold) : await getRiskThreshold();
     const cells = await SpatialCell.find().sort({ compositeRisk: -1 }).limit(200).lean();
-
-    const preview = cells.map((cell) => {
-      const mobility = cell.scores?.mobility || 0;
-      const climate = cell.scores?.climate || 0;
-      const vulnerability = cell.scores?.vulnerability || 0;
-      const projectedRisk = Number((weights.Wm * mobility + weights.Wc * climate + weights.Wv * vulnerability).toFixed(2));
-
-      return {
-        h3Index: cell.h3Index,
-        currentRisk: cell.compositeRisk,
-        projectedRisk,
-        currentRiskLevel: classifyRiskLevel(cell.compositeRisk, threshold),
-        projectedRiskLevel: classifyRiskLevel(projectedRisk, threshold),
-        delta: Number((projectedRisk - cell.compositeRisk).toFixed(2)),
-      };
-    });
-
-    const criticalCountCurrent = preview.filter((p) => p.currentRisk >= threshold).length;
-    const criticalCountProjected = preview.filter((p) => p.projectedRisk >= threshold).length;
+    const { preview, summary } = buildWeightPreview(cells, weights, threshold, classifyRiskLevel);
 
     return res.json({
       weights,
       threshold,
-      summary: {
-        totalEvaluated: preview.length,
-        currentCriticalCount: criticalCountCurrent,
-        projectedCriticalCount: criticalCountProjected,
-      },
+      summary,
       preview,
     });
   } catch (error) {

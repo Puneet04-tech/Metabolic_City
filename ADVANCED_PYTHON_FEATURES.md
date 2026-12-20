@@ -5,7 +5,7 @@
 > memory, multi-resolution H3, graph analytics, seven-signal hybrid RAG and a
 > **five-agent LangGraph workflow** (Sentinel, Evidence, Planner, Approval,
 > Operations) with a conditional branch after Planner and a mandatory
-> human-in-the-loop email approval gate. A 227-case deterministic offline
+> human-in-the-loop email approval gate. A 233-case deterministic offline
 > evaluation suite covers risk bands, resources, routing, brief safety and
 > retrieval, and checks run in GitHub Actions CI. The hosted AI provider is
 > **Cloudflare Workers AI**, not OpenAI, and vectors live in MongoDB
@@ -391,9 +391,9 @@ open incident. Node refuses internal dispatch without an approved record, and
 
 ### Offline evaluation
 
-`python-service/app/evaluation.py` runs 227 deterministic cases: risk bands
+`python-service/app/evaluation.py` runs 233 deterministic cases: risk bands
 (101), resource choice (48 scenarios, 218 required items), routing (48), brief
-guard (24) and retrieval recall@3 (6). Every metric currently scores 1.00 in
+guard (24) and retrieval recall@3 (12, including six paraphrases). Every metric currently scores 1.00 in
 about 15 ms. `GET /v1/evaluation/status` returns the latest stored run and
 `POST /v1/evaluation/run` stores a new run in `evaluation_runs`. CI
 (`.github/workflows/ci.yml`) runs backend unit and integration tests, Python

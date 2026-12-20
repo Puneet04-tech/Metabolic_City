@@ -4,7 +4,7 @@
 
 A software-first urban intelligence command system for municipal operations, field survey management, and real-time incident response. Built for Bhopal, Indore, and Sehore in Madhya Pradesh, India. AI agents are advisory: field dispatch always needs explicit operator approval.
 
-**Current implementation:** 20 December 2026 — five-agent LangGraph loop with email approval, one-time approval tokens stored as SHA-256 hashes, a mandatory operator approval gate, a 227-case offline evaluation suite, a local HTTP latency benchmark, and a green GitHub Actions CI pipeline. Cloudflare Workers AI, MongoDB change-stream realtime, live data-quality provenance, reader text sizes and a landing page that describes only what this build actually runs.
+**Current implementation:** 20 December 2026 — five-agent LangGraph loop with email approval, one-time approval tokens stored as SHA-256 hashes, a mandatory operator approval gate, a 233-case offline evaluation suite, a local HTTP latency benchmark, and a green GitHub Actions CI pipeline. Cloudflare Workers AI, MongoDB change-stream realtime, live data-quality provenance, reader text sizes and a landing page that describes only what this build actually runs.
 
 ## 🎯 Project Overview
 
@@ -20,9 +20,10 @@ Metabolic City AI is an integrated platform that enables:
 - **Async Telemetry Ingestion** - Quick API response with background job processing
 - **Citizen QR Code Reporting** - Public QR code reporting system for community engagement
 - **H3 Spatiotemporal Intelligence** - Python/FastAPI service for cell memory, multi-resolution rollups, graph analytics, hybrid RAG and LangGraph agent orchestration
-- **Human-in-the-Loop Email Approval** - HIGH/CRITICAL plans go to the operator by email; approve dispatches, reject overrides, expired links close the incident
+- **Human-in-the-Loop Email Approval** - HIGH/CRITICAL plans go to the operator by email; approve dispatches, reject overrides, an optional decision note is recorded, the operator console shows pending approvals, and expired links close the incident
 - **Five-Agent LangGraph Workflow** - Sentinel, Evidence, Planner, Approval and Operations; LOW/MODERATE runs branch straight to Operations
-- **Offline Evaluation Suite** - 227 deterministic cases for risk bands, resource choice, approval routing, brief safety and retrieval recall@3
+- **Explainable Retrieval and Operations Insights** - RAG expands short field wording with domain synonyms; field crews see stale, resolved and average-resolution counts; admin weight dry-runs show band transitions, per-city counts, average movement and largest risk change
+- **Offline Evaluation Suite** - 233 deterministic cases for risk bands, resource choice, approval routing, brief safety and retrieval recall@3
 - **CI and Latency Benchmark** - GitHub Actions runs backend, Python and frontend checks; a dependency-free script measures local HTTP latency
 
 ## ✅ Current Implementation
@@ -64,7 +65,7 @@ The web service is safe to scale out. A MongoDB lease in `serviceleases` gives t
 | `POST /v1/cells/{h3}/agents`, `POST /v1/incidents/{id}/agents` | Runs the five-agent workflow: Sentinel, Evidence, Planner, Approval, Operations |
 | `GET /v1/critical-hubs` | Cells whose risk can spread to neighbours |
 | `POST /v1/knowledge/rebuild`, `GET /v1/knowledge/stats` | Rebuild and inspect the retrieval corpus |
-| `GET /v1/evaluation/status`, `POST /v1/evaluation/run` | Latest stored 227-case offline evaluation, or a fresh run |
+| `GET /v1/evaluation/status`, `POST /v1/evaluation/run` | Latest stored 233-case offline evaluation, or a fresh run |
 | `GET /v1/forecast/status`, `POST /v1/forecast/train` | Forecast model diagnostics and training |
 | `GET /v1/env-check` | Boolean environment check; never returns secret values |
 
@@ -76,19 +77,20 @@ The Python service runs a LangGraph graph with five roles in order: **Sentinel**
 
 1. A HIGH/CRITICAL run reaches the Approval Agent. It calls the Node internal endpoint `POST /api/v1/internal/agent-action` with action `approval-request`, signed with the shared `INTELLIGENCE_ACTION_KEY`.
 2. Node creates a `DETECTED` incident when needed, creates one `EmailApproval` record with status `pending`, stores only the SHA-256 hash of a random one-time token, and emails the plan to active operators through Brevo or Resend.
-3. The operator opens the emailed link. No login is needed because the token is the credential. The link opens a public HTML page with the plan, effective risk, resources, crew on standby and two buttons: **Approve and dispatch** and **Reject**. The token is masked in morgan request logs.
-4. The decision uses an atomic claim on the pending request. Approve sets the incident to `DISPATCHED`, assigns the crew and sends SMS and email to the crew. Reject sets the incident to `OVERRIDDEN` and sends nothing. A second use of the link returns 409.
+3. The operator opens the emailed link. No login is needed because the token is the credential. The link opens a public HTML page with the plan, effective risk, resources, crew on standby, an optional note for the audit record and two buttons: **Approve and dispatch** and **Reject**. Approval pages send `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`. The token is masked in morgan request logs.
+4. The decision uses an atomic claim on the pending request. Approve sets the incident to `DISPATCHED`, assigns the crew and sends SMS and email to the crew. Reject sets the incident to `OVERRIDDEN` and sends nothing. The optional note is stored on the approval and in the audit record. A second use of the link returns 409. The decision endpoint allows 30 attempts per minute per IP.
 5. Links expire after `EMAIL_APPROVAL_TTL_MINUTES` (default 60). The link returns 410 after expiry, the open `DETECTED` incident is closed to `OVERRIDDEN`, and the leased background scheduler sweeps pending expired requests.
 6. Node refuses internal dispatch actions unless the incident has an approved email approval record. `render.yaml` keeps Python `INTELLIGENCE_AGENT_ACTIONS=false`, so agents stay advisory by policy. The operator console decision flow still works in parallel.
+7. Operators see pending HIGH/CRITICAL approvals in the console through `GET /api/v1/approval/requests`. The response hides token hashes and recipient emails and shows the time left; the one-time link stays only in the email.
 
 The full set of environment values for this loop is in `RENDER_ENV_CHECKLIST.md` section 2.1.
 
 ### Offline evaluation, CI and benchmarks
 
-- **Evaluation:** `python-service/app/evaluation.py` runs 227 deterministic cases with no network, database or API key: 101 risk band cases, 48 resource-selection scenarios (218 required items), 48 routing cases, 24 brief-guard cases and 6 labelled retrieval cases against a corpus of 9 incidents and 10 playbooks. Current local result: every metric is 1.00 and a single run takes about 15 ms. Retrieval recall is measured at k=3. The endpoint stores runs in `evaluation_runs`. The Node gateway exposes `GET /api/v1/intelligence/evaluation/status` and admin-only `POST /api/v1/intelligence/evaluation/run`.
-- **Retrieval scoring:** seven weighted signals (semantic, lexical, spatial, temporal, recency, city, outcome), a minimum score floor, per-cell diversification, playbook promotion and a brief guard that rejects an LLM brief which contradicts the computed priority or risk score. Vectors from another embedding model are not compared; they are counted as `modelMismatch` and trigger a rebuild.
-- **CI:** `.github/workflows/ci.yml` runs on pushes to `main` and pull requests. Backend job: unit tests plus integration tests against a MongoDB 7 service container. Python job: unittest discovery including evaluation checks. Frontend job: import case check, Vitest tests on Node 24 and production build. The first CI fix and the Linux import-case fix are recorded in `docs/reports/PORTFOLIO_METRICS.md`.
-- **Verified counts:** backend 136 unit tests and 2 integration tests, Python 75 tests, frontend 161 tests in 13 files. Current CI status is green: https://github.com/Puneet04-tech/Metabolic_City/actions/workflows/ci.yml
+- **Evaluation:** `python-service/app/evaluation.py` runs 233 deterministic cases with no network, database or API key: 101 risk band cases, 48 resource-selection scenarios (218 required items), 48 routing cases, 24 brief-guard cases and 12 labelled retrieval cases (including six paraphrases) against a corpus of 9 incidents and 10 playbooks. Current local result: every metric is 1.00 and a single run takes about 15 ms. Retrieval recall is measured at k=3. The endpoint stores runs in `evaluation_runs`. The Node gateway exposes `GET /api/v1/intelligence/evaluation/status` and admin-only `POST /api/v1/intelligence/evaluation/run`.
+- **Retrieval scoring:** seven weighted signals (semantic, lexical, spatial, temporal, recency, city, outcome), query expansion with domain synonyms for short field wording, a minimum score floor, per-cell diversification, playbook promotion and a brief guard that rejects an LLM brief which contradicts the computed priority or risk score. Vectors from another embedding model are not compared; they are counted as `modelMismatch` and trigger a rebuild.
+- **CI:** `.github/workflows/ci.yml` runs on pushes to `main` and pull requests. Backend job: unit tests plus integration tests against a MongoDB 7 service container. Python job: compile check, unittest discovery and evaluation checks. Frontend job: import case check, Vitest tests on Node 24 and production build. The first CI fix and the Linux import-case fix are recorded in `docs/reports/PORTFOLIO_METRICS.md`.
+- **Verified counts:** backend 19 unit suites with 142 tests, 3 integration tests, Python 78 tests, frontend 165 tests in 14 files. Current CI status is green: https://github.com/Puneet04-tech/Metabolic_City/actions/workflows/ci.yml
 - **Benchmark:** `backend/scripts/benchmark.mjs` uses built-in `fetch` only. On a local Windows run with empty temporary MongoDB: Node `/health` 3,288 req/s (p95 11.8 ms), Python `/health` 338 req/s (p95 92.3 ms), Python evaluation run 30.6 req/s at concurrency 10 (p95 438 ms). These cover health and evaluation endpoints only, not the full API or LLM calls. Full numbers and commands are in `docs/reports/PORTFOLIO_METRICS.md`.
 
 ### Navigation and content
@@ -107,7 +109,7 @@ The landing page copy lives in the `CAPABILITIES`, `PROCESS`, `SERVICES`, `ROLES
 - BullMQ + Redis for async telemetry processing (`src/workers/telemetryWorker.js`)
 - Helmet, CORS, rate limiting and express-validator middleware
 - Opossum circuit breaker and a per-service request budget around external APIs
-- Human approval service: one-time email tokens stored as SHA-256 hashes, atomic approve/reject claim, expiry sweep, HTML approval page, token masking in logs and a dispatch gate on internal actions (`src/services/emailApproval.js`, `src/routes/approval.js`, `src/models/EmailApproval.js`, `src/models/ServiceLease.js`)
+- Human approval service: one-time email tokens stored as SHA-256 hashes, atomic approve/reject claim, optional decision note, expiry sweep, HTML approval page with no-store/no-referrer headers, sanitized pending-approval queue for operators, token masking in logs and a dispatch gate on internal actions (`src/services/emailApproval.js`, `src/routes/approval.js`, `src/models/EmailApproval.js`, `src/models/ServiceLease.js`)
 - Single-owner background scheduler lease (`src/services/backgroundScheduler.js`) for pollers, pipeline, escalation, alerts, forecast jobs and approval expiry
 - Jest + Supertest for tests; integration tests run against a local test database (`backend/tests/setup.js` forces `metabolic_city_test`)
 
@@ -115,9 +117,9 @@ The landing page copy lives in the `CAPABILITIES`, `PROCESS`, `SERVICES`, `ROLES
 - Python 3.11 + FastAPI (`python-service/app/`), served on `127.0.0.1:8001` and proxied by the Node gateway
 - h3, NetworkX, NumPy and PyMongo
 - LangGraph five-agent graph (Sentinel, Evidence, Planner, Approval, Operations) recorded in `agent_runs`; conditional branch after Planner skips Approval for LOW/MODERATE; Approval Agent requests an operator email with a one-time link
-- Hybrid retrieval: embeddings stored in MongoDB and scored with cosine similarity in the process, blended with six more signals: lexical, spatial, temporal, recency, city and outcome; results are filtered by a minimum score floor and diversified per cell
+- Hybrid retrieval: embeddings stored in MongoDB and scored with cosine similarity in the process, blended with six more signals: lexical, spatial, temporal, recency, city and outcome; short field wording is expanded with domain synonyms before lexical scoring; results are filtered by a minimum score floor and diversified per cell
 - Brief guard: an LLM brief that states a different priority or a risk score more than 1.5 away from the computed value is replaced by the grounded deterministic template
-- Deterministic offline evaluation suite (`app/evaluation.py`, 227 cases) and stored `evaluation_runs`
+- Deterministic offline evaluation suite (`app/evaluation.py`, 233 cases) and stored `evaluation_runs`
 - Cloudflare Workers AI embeddings (`@cf/baai/bge-small-en-v1.5`) and briefs (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`)
 - Deterministic local hashed vectors and template briefs as the no-account fallback
 - MongoDB change streams for realtime memory/retrieval refresh, with polling fallback
@@ -133,8 +135,8 @@ The landing page copy lives in the `CAPABILITIES`, `PROCESS`, `SERVICES`, `ROLES
 
 **Development:**
 - Concurrently at the repository root runs the API and the Vite dev server together
-- Jest for the backend (136 unit tests, 2 integration tests), Vitest for the frontend (161 tests)
-- Python unittest discovery (75 tests, including the 227-case evaluation suite)
+- Jest for the backend (142 unit tests in 19 suites, 3 integration tests), Vitest for the frontend (165 tests)
+- Python unittest discovery (78 tests, including the 233-case evaluation suite)
 - GitHub Actions CI in `.github/workflows/ci.yml`; frontend tests and build use Node 24 because `jsdom 30` needs Node ^22.22.2, ^24.15.0 or >=26
 - ES Modules throughout
 
@@ -175,7 +177,7 @@ Metabolic_City/
 │   │   ├── agents.py            # Five-agent LangGraph workflow with conditional branch
 │   │   ├── autonomy.py          # Autonomous loop with cooldown and per-hour budget
 │   │   ├── backend_client.py    # Calls Node internal approval-request action
-│   │   ├── evaluation.py        # 227-case deterministic offline evaluation
+│   │   ├── evaluation.py        # 233-case deterministic offline evaluation
 │   │   └── realtime.py          # Change-stream sync with polling fallback
 │   ├── requirements.txt
 │   └── README.md
@@ -442,7 +444,7 @@ In `frontend/`:
 In `python-service/` (use `.venv/Scripts/python.exe` on Windows):
 
 - `python -m unittest discover -s tests -t .` - Python tests, including the offline evaluation checks
-- `python -c "from app.evaluation import run_evaluation; import json; print(json.dumps(run_evaluation(), indent=2))"` - Run the deterministic AI evaluation suite (227 cases)
+- `python -c "from app.evaluation import run_evaluation; import json; print(json.dumps(run_evaluation(), indent=2))"` - Run the deterministic AI evaluation suite (233 cases)
 
 In `backend/` for latency checks:
 
@@ -513,6 +515,7 @@ Field crew endpoints:
 
 ```text
 GET  /api/v1/field/tasks
+GET  /api/v1/field/summary     open/stale counts, resolved in 30 days and average resolution time
 POST /api/v1/field/sync
 ```
 
@@ -520,7 +523,7 @@ Administrator weight endpoints:
 
 ```text
 GET  /api/v1/admin/weights
-POST /api/v1/admin/weights/dry-run
+POST /api/v1/admin/weights/dry-run   preview plus band transitions, city counts and risk movement
 PUT  /api/v1/admin/weights
 ```
 
@@ -547,7 +550,7 @@ Administrator-only endpoint for system status.
 Liveness check only; it does not touch the database. `GET /health` and `/api/health` check MongoDB readiness and include scheduler lease, pipeline and circuit breaker state.
 
 #### GET `/api/v1/intelligence/evaluation/status`
-Latest stored 227-case offline evaluation, or a fresh run when none is stored.
+Latest stored 233-case offline evaluation, or a fresh run when none is stored.
 
 #### POST `/api/v1/intelligence/evaluation/run`
 Admin-only. Runs and stores the offline evaluation (`evaluation_runs`).
@@ -563,11 +566,12 @@ Run the five-agent workflow for a cell (HIGH/CRITICAL runs call the operator app
 The approval page is public because the one-time token is the credential.
 
 ```text
-GET  /api/v1/approval/:token          HTML approval page with plan summary
-POST /api/v1/approval/:token/decide   form body decision=approve|reject
+GET  /api/v1/approval/requests        operator/admin queue of pending and recent approvals (JWT required)
+GET  /api/v1/approval/:token          HTML approval page with plan summary and optional note
+POST /api/v1/approval/:token/decide   form body decision=approve|reject and optional note
 ```
 
-Approve sets the incident to `DISPATCHED`, assigns the crew and sends SMS/email to the crew. Reject sets it to `OVERRIDDEN`. A used link returns 409; an expired link returns 410 and closes the open incident. The stored record keeps only the SHA-256 token hash, and the token is masked in request logs.
+Approve sets the incident to `DISPATCHED`, assigns the crew and sends SMS/email to the crew. Reject sets it to `OVERRIDDEN`. An optional note (up to 500 characters) is stored on the approval and in the audit record. A used link returns 409; an expired link returns 410 and closes the open incident. The stored record keeps only the SHA-256 token hash, and the token is masked in request logs. The queue endpoint returns no token hash, raw token, or recipient email address.
 
 ### Intelligence API (Node gateway, JWT required)
 

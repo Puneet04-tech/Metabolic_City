@@ -7,16 +7,16 @@
 >
 > | Check | Command | Last verified local result |
 > | --- | --- | --- |
-> | Backend unit | `cd backend && npm run test:unit` | 17 suites, 136 tests passed |
-> | Backend integration | `cd backend && npm run test:integration` | 1 suite, 2 tests passed against a local MongoDB; never run against production |
-> | Python | `cd python-service && .venv/Scripts/python.exe -m unittest discover -s tests -t .` | 75 tests passed |
-> | Python evaluation | `cd python-service && .venv/Scripts/python.exe tests/test_evaluation.py` | 227 cases, all metrics 1.00 |
+> | Backend unit | `cd backend && npm run test:unit` | 19 suites, 142 tests passed |
+> | Backend integration | `cd backend && npm run test:integration` | 1 suite, 3 tests passed against a local MongoDB; never run against production |
+> | Python | `cd python-service && .venv/Scripts/python.exe -m unittest discover -s tests -t .` | 78 tests passed |
+> | Python evaluation | `cd python-service && .venv/Scripts/python.exe tests/test_evaluation.py` | 233 cases, all metrics 1.00 |
 > | Frontend import case check | `cd frontend && npm run lint:imports` | passed |
-> | Frontend tests | `cd frontend && npm test` | 161 tests in 13 files passed; needs Node 22.22+ or 24.15+ (`jsdom 30`) |
+> | Frontend tests | `cd frontend && npm test` | 165 tests in 14 files passed; needs Node 22.22+ or 24.15+ (`jsdom 30`) |
 > | Frontend build | `cd frontend && npm run build` | passed |
 > | Benchmark | `cd backend && node scripts/benchmark.mjs --url http://127.0.0.1:5055 --path health --requests 1000 --concurrency 20` | Node health 3288 req/s, p95 11.8 ms; Python health 338 req/s, p95 92.3 ms |
 >
-> GitHub Actions (`.github/workflows/ci.yml`) runs backend unit plus integration with a MongoDB service container, Python tests including the 227-case evaluation, frontend import case check, frontend tests on Node 24, and the frontend production build.
+> GitHub Actions (`.github/workflows/ci.yml`) runs backend unit plus integration with a MongoDB service container, Python tests including the 233-case evaluation, frontend import case check, frontend tests on Node 24, and the frontend production build.
 >
 > Email approval coverage: unit tests in `backend/tests/unit/emailApproval.test.js` pin token hashing, expiry, atomic claim and reject; `backend/tests/integration/emailApproval.test.js` covers request creation, replay protection and expiry closure. A real provider email and live approval-link click need `EMAIL_API_KEY` and a verified `EMAIL_FROM` and are not part of the offline suite.
 
@@ -60,8 +60,8 @@ npm run test:unit
 
 **Expected Output (current):**
 ```
-Test Suites: 17 passed, 17 total
-Tests:       136 passed, 136 total
+Test Suites: 19 passed, 19 total
+Tests:       142 passed, 142 total
 ```
 
 Includes approval token hashing, expiry and atomic claim, the dispatch gate, scheduler leases, risk engine, spatial analysis and auth. The old `SpatialCell.test.js` and `transactions.test.js` files are not part of the current suite.
@@ -85,7 +85,7 @@ npm run test:integration
 PASS  tests/integration/emailApproval.test.js
 
 Test Suites: 1 passed, 1 total
-Tests:       2 passed, 2 total
+Tests:       3 passed, 3 total
 ```
 
 The integration test needs a disposable local MongoDB. `backend/tests/setup.js` forces `MONGO_URI=mongodb://localhost:27017/metabolic_city_test`; the suite calls `deleteMany({})` and must never point at production. The old `spatialCells.test.js` integration test was removed with the stale `SpatialCell` hook.
@@ -304,10 +304,10 @@ npm run dev
 ## 📊 TEST RESULTS SUMMARY
 
 ### Automated Tests (verified local counts, 20 December 2026)
-- **Backend unit:** 136 tests in 17 suites
-- **Backend integration:** 2 tests in 1 suite (requires a disposable local MongoDB)
-- **Python:** 75 tests, including the 227-case offline evaluation
-- **Frontend:** 161 tests in 13 files (Node 22.22+ or 24.15+), plus the import case check
+- **Backend unit:** 142 tests in 19 suites
+- **Backend integration:** 3 tests in 1 suite (requires a disposable local MongoDB)
+- **Python:** 78 tests, including the 233-case offline evaluation
+- **Frontend:** 165 tests in 14 files (Node 22.22+ or 24.15+), plus the import case check
 
 ### Manual Tests
 - **Security:** Rate limiting, JWT, idempotency
@@ -328,7 +328,7 @@ npm run dev
 | Reliability | Automated/Manual | ✅ | Health checks, circuit breakers, DLQ |
 | Security | Manual | ✅ | Rate limiting, JWT, idempotency |
 | Performance | Manual | ✅ | Scripted HTTP benchmark; latency monitoring |
-| Maintainability | Automated | ✅ | 136 backend unit, 2 integration, 75 Python, 161 frontend tests |
+| Maintainability | Automated | ✅ | 142 backend unit, 3 integration, 78 Python, 165 frontend tests |
 | Usability | Manual | ✅ | Optimistic UI, accessibility |
 | Data Integrity | Automated/Manual | ✅ | Transactions, event sourcing, backups |
 | Real-Time Processing | Manual | ✅ | Latency monitoring, WebSocket |
@@ -383,7 +383,7 @@ echo "Manual tests in guide above"
 ### 2. Show Automated Tests
 - Run unit tests (quick)
 - Run integration tests (comprehensive)
-- Highlight: "136 backend unit tests, plus Python, frontend and 227-case evaluation suites"
+- Highlight: "142 backend unit tests, plus Python, frontend and 233-case evaluation suites"
 
 ### 3. Demonstrate Performance
 - Run `backend/scripts/benchmark.mjs` against Node and Python health endpoints

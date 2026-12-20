@@ -75,17 +75,16 @@ remaining raw elements are the ones a generic button cannot express:
 | Command | What it does |
 | --- | --- |
 | `npm run lint` | Stylelint plus the style check. |
-| `npm test` | The whole suite: 140 tests across 12 files. |
+| `npm test` | The whole suite: 165 tests across 14 files. |
 | `npm run build` | The production build. |
+
+## Fixed after this review
+
+- `backend/src/services/spatialAnalysis.js` now uses the shared `classifyRiskLevel` and the active admin threshold for neighbourhood and city roll-ups instead of a fixed threshold (fixed 20 December 2026).
+- The data pipeline now recalculates each observed cell separately through `recalculateCell`, so two cells do not share one batch-derived sub-score.
 
 ## Still to do
 
-- The data pipeline still derives sub-scores per batch rather than per cell, so
-  two cells can receive the same score. This is backend work, on its own
-  branch, with its own diff.
-- `backend/src/services/spatialAnalysis.js` classifies a neighbourhood
-  aggregate as `HIGH` from 4 while the risk engine uses 5. It only affects the
-  neighbourhood roll-up, not the per-cell band the UI shows.
 - `/forgot-password`, `/reset-password` and `/verify` are not built. They need
   backend endpoints first.
 - The empty `frontend/src/components/Citizen/` directory could not be removed on

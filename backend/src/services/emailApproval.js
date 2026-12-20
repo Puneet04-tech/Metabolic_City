@@ -67,6 +67,73 @@ export function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+/** Trim an optional operator note and cap it at 500 characters. */
+export function normalizeDecisionNote(note) {
+  if (note === undefined || note === null) return null;
+  const text = String(note).replace(/\s+/g, ' ').trim().slice(0, 500);
+  return text || null;
+}
+
+/** Safe view of one approval request for the operator console. */
+export function publicApprovalView(request, now = new Date()) {
+  if (!request) return null;
+  const pending = isPendingApproval(request, now);
+  const expiresAt = request.expiresAt ? new Date(request.expiresAt) : null;
+  return {
+    id: String(request._id || ''),
+    incidentId: request.incidentId ? String(request.incidentId) : null,
+    runId: request.runId || null,
+    h3Index: request.h3Index || null,
+    cityCode: request.cityCode || null,
+    status: request.status || 'pending',
+    severity: request.proposal?.severity || null,
+    category: request.proposal?.category || null,
+    effectiveRisk: request.proposal?.effectiveRisk ?? null,
+    crewName: request.proposal?.crewName || null,
+    recipientCount: (request.recipientEmails || []).length,
+    createdAt: request.createdAt || null,
+    expiresAt: request.expiresAt || null,
+    decidedAt: request.decidedAt || null,
+    decisionNote: request.decisionNote || null,
+    minutesLeft:
+      pending && expiresAt
+        ? Math.max(1, Math.ceil((expiresAt.getTime() - now.getTime()) / 60000))
+        : 0,
+  };
+}
+
+/** Pending requests and recent decisions for the operator console. */
+export async function listApprovalRequests({
+  cityCode = null,
+  now = new Date(),
+  pendingLimit = 20,
+  recentLimit = 20,
+} = {}) {
+  const scope = {};
+  if (cityCode) {
+    const variants = getCityCodeVariants(cityCode);
+    if (variants.length) scope.cityCode = { $in: variants };
+  }
+  const [pending, recent] = await Promise.all([
+    EmailApproval.find({ ...scope, status: 'pending', expiresAt: { $gt: now } })
+      .sort({ expiresAt: 1 })
+      .limit(pendingLimit)
+      .lean(),
+    EmailApproval.find({
+      ...scope,
+      status: { $in: ['approved', 'rejected', 'expired', 'failed', 'superseded'] },
+    })
+      .sort({ decidedAt: -1, updatedAt: -1 })
+      .limit(recentLimit)
+      .lean(),
+  ]);
+  return {
+    generatedAt: now.toISOString(),
+    pending: pending.map((request) => publicApprovalView(request, now)),
+    recent: recent.map((request) => publicApprovalView(request, now)),
+  };
+}
+
 /** Plain-text email that shows the operator exactly what approval will send. */
 export function buildApprovalEmail({ proposal, cell, operatorName, link, expiresAt }) {
   const resources = (proposal.recommendedResources || []).join(', ') || 'field inspection';
@@ -396,6 +463,7 @@ export async function decideEmailApproval(token, decision, meta = {}) {
 
   const now = new Date();
   const nextStatus = decision === 'approve' ? 'approved' : 'rejected';
+  const note = normalizeDecisionNote(meta.note);
   // Atomic claim: a double click or a replayed link cannot dispatch twice.
   const claimed = await EmailApproval.findOneAndUpdate(
     { _id: request._id, status: 'pending' },
@@ -405,6 +473,7 @@ export async function decideEmailApproval(token, decision, meta = {}) {
         decidedAt: now,
         decisionChannel: 'email',
         decidedByEmail: meta.email || request.recipientEmails?.[0] || null,
+        decisionNote: note,
       },
     },
     { new: true }
@@ -423,7 +492,9 @@ export async function decideEmailApproval(token, decision, meta = {}) {
             status: 'OVERRIDDEN',
             operatorId: request.operatorId,
             operatorDecisionAt: now,
-            overrideReason: 'Rejected by operator by email',
+            overrideReason: note
+              ? `Rejected by operator by email: ${note}`
+              : 'Rejected by operator by email',
             approvalChannel: 'email',
             emailApprovalId: request._id,
           },
@@ -440,6 +511,7 @@ export async function decideEmailApproval(token, decision, meta = {}) {
         h3Index: request.h3Index,
         approvalId: String(request._id),
         channel: 'email',
+        note,
       },
     });
     if (incident) broadcastIncident(incident);
@@ -538,6 +610,7 @@ export async function decideEmailApproval(token, decision, meta = {}) {
       statusTo: 'DISPATCHED',
       smsSent: Boolean(sms?.sent),
       emailSent: Boolean(email?.sent),
+      note,
     },
   });
 

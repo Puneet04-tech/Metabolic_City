@@ -642,13 +642,13 @@ add_rect(s, 10.82, 1.78, 1.82, 3.56, fill=TEAL_DARK, line=RGBColor(0x1A, 0x5A, 0
 add_text(s, "VERIFIED\nBUILD", 11.02, 1.98, 1.45, 0.55, size=8.0, color=TEAL, bold=True, line_spacing=0.95)
 add_text(s, "5", 11.02, 2.62, 1.0, 0.38, size=27, color=TEXT, bold=True)
 add_text(s, "agents in the graph", 11.02, 3.02, 1.45, 0.18, size=7.0, color=MUTED)
-add_text(s, "227", 11.02, 3.38, 1.2, 0.32, size=17, color=AMBER, bold=True)
+add_text(s, "233", 11.02, 3.38, 1.2, 0.32, size=17, color=AMBER, bold=True)
 add_text(s, "evaluation cases", 11.02, 3.70, 1.45, 0.18, size=7.2, color=MUTED)
 add_text(s, "1.00", 11.02, 4.02, 1.2, 0.28, size=15, color=TEXT, bold=True)
 add_text(s, "all metrics", 11.02, 4.32, 1.3, 0.18, size=7.2, color=MUTED)
 add_text(s, "5 agent runs recorded  ·  no dispatch without operator approval.",
          0.72, 5.55, 10.0, 0.24, size=8.3, color=DIM)
-add_notes(s, "Walk the five agents: Sentinel detects and scores risk, Evidence retrieves with seven-signal hybrid RAG, Planner selects resources and writes a guarded brief, Approval emails the operator a one-time link, and Operations builds the dry-run notification plan and lifecycle guidance. After Planner a conditional edge sends LOW/MODERATE runs straight to Operations and HIGH/CRITICAL runs through Approval. The link token is stored only as a SHA-256 hash. Approve sets DISPATCHED and sends the crew; reject or expiry sets OVERRIDDEN. Node refuses internal dispatch without an approved record. The 227-case offline evaluation scores 1.00 on every metric.")
+add_notes(s, "Walk the five agents: Sentinel detects and scores risk, Evidence retrieves with seven-signal hybrid RAG, Planner selects resources and writes a guarded brief, Approval emails the operator a one-time link, and Operations builds the dry-run notification plan and lifecycle guidance. After Planner a conditional edge sends LOW/MODERATE runs straight to Operations and HIGH/CRITICAL runs through Approval. The link token is stored only as a SHA-256 hash. Approve sets DISPATCHED and sends the crew; reject or expiry sets OVERRIDDEN. Node refuses internal dispatch without an approved record. The 233-case offline evaluation scores 1.00 on every metric.")
 
 
 # 13 — honest data ledger

@@ -17,8 +17,11 @@ browser never calls this process directly.
   project-authored municipal playbook: semantic (0.40), lexical (0.15),
   spatial (0.20), temporal (0.09), recency (0.06), city (0.05) and outcome
   (0.05). Results pass a minimum score floor, are diversified per cell and
-  keep one matching playbook when it clears the bar. A brief guard replaces an
-  LLM brief that contradicts the computed priority or effective risk. Vectors
+  keep one matching playbook when it clears the bar. Short field wording gets
+  domain synonyms before lexical scoring (for example puddle -> drainage,
+  underpass and pump), and the response reports the added terms in
+  `queryExpansion`. A brief guard replaces an LLM brief that contradicts the
+  computed priority or effective risk. Vectors
   from another embedding model are not compared; they are counted as
   `modelMismatch` and a rebuild is due. Cloudflare Workers AI embeddings and
   brief generation are the hosted path; deterministic local hashed vectors
@@ -69,10 +72,11 @@ browser never calls this process directly.
   `/health` reports the gate and skipped counts, and `/v1/overview` reports
   `operationalSignal` with the reason the agents are on standby. Every run is
   stamped `trigger: autonomous` plus the reason.
-- **Offline evaluation**: `app/evaluation.py` runs 227 deterministic cases
+- **Offline evaluation**: `app/evaluation.py` runs 233 deterministic cases
   with no network, database or API key: 101 risk band cases, 48 resource
-  scenarios (218 required items), 48 routing cases, 24 brief-guard cases and 6
-  labelled retrieval cases over 9 incidents and 10 playbooks. Current local
+  scenarios (218 required items), 48 routing cases, 24 brief-guard cases and 12
+  labelled retrieval cases (including six paraphrases) over 9 incidents and 10
+  playbooks. Current local
   result: every metric is 1.00; one run takes about 15 ms. Retrieved slots are
   read at k=3. `GET /v1/evaluation/status` returns the latest stored run (or a
   fresh run), and `POST /v1/evaluation/run` runs and stores a result in
@@ -98,7 +102,7 @@ takes precedence. There is no localhost fallback. In production, set
 
 ## Tests
 
-The suite has 75 tests and needs no MongoDB and no network. It uses a small
+The suite has 78 tests and needs no MongoDB and no network. It uses a small
 in-memory corpus and a fake database:
 
 ```bash
@@ -110,15 +114,15 @@ Useful individual checks:
 ```bash
 .venv/Scripts/python.exe tests/test_rag_ranking.py        # retrieval ranking and scoring
 .venv/Scripts/python.exe tests/test_agent_workflow.py      # agent rules and approval flow
-.venv/Scripts/python.exe tests/test_evaluation.py          # 227-case evaluation and graph branch
+.venv/Scripts/python.exe tests/test_evaluation.py          # 233-case evaluation and graph branch
 .venv/Scripts/python.exe -c "from app.evaluation import run_evaluation; import json; print(json.dumps(run_evaluation(), indent=2))"
 ```
 
 `test_rag_ranking.py` pins the weight table, the score floor, per-cell
-diversity, playbook promotion, the exclusion of a vector with the wrong size,
-and the loss of the semantic signal for a document from another embedding
-model. `test_agent_workflow.py` pins the agent rules, approval routing and the
-five-agent graph. `test_evaluation.py` asserts all 227 cases pass and checks
+diversity, playbook promotion, query synonym expansion, the exclusion of a
+vector with the wrong size, and the loss of the semantic signal for a document
+from another embedding model. `test_agent_workflow.py` pins the agent rules, approval routing and the
+five-agent graph. `test_evaluation.py` asserts all 233 cases pass and checks
 that the graph has real branches from Planner to both Approval and Operations.
 
 ## Cloudflare Workers AI

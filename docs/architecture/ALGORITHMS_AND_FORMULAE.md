@@ -939,15 +939,15 @@ Sentinel -> Evidence -> Planner -> (LOW / MODERATE) -> Operations
 | Approval | Internal call to Node `approval-request`; emails operator a one-time link |
 | Operations | Dry-run notification plan and lifecycle guidance |
 
-Hybrid retrieval weights: semantic 0.40, lexical 0.15, spatial 0.20, temporal 0.09, recency 0.06, city 0.05, outcome 0.05. Results apply a score floor, per-cell diversification and one matching playbook promotion. A brief guard replaces LLM brief text that contradicts the computed priority or effective risk. Vectors from another embedding model are counted as `modelMismatch` and excluded from semantic scoring.
+Hybrid retrieval weights: semantic 0.40, lexical 0.15, spatial 0.20, temporal 0.09, recency 0.06, city 0.05, outcome 0.05. Short field wording triggers domain synonym groups before lexical scoring (for example puddle adds rain, drainage, underpass, pump and dewatering), and the added terms are returned in `queryExpansion`. Results apply a score floor, per-cell diversification and one matching playbook promotion. A brief guard replaces LLM brief text that contradicts the computed priority or effective risk. Vectors from another embedding model are counted as `modelMismatch` and excluded from semantic scoring.
 
 ### Approval gate
 
-Node creates a `DETECTED` incident and an `EmailApproval` record with only a SHA-256 token hash, emails active operators, and exposes a public HTML page at `/api/v1/approval/:token`. The decision is claimed atomically. Approve sets `DISPATCHED`, assigns a crew and notifies the crew; reject sets `OVERRIDDEN`. A used token returns 409 and an expired token returns 410 and closes the open incident to `OVERRIDDEN`. Tokens are masked in request logs, expired requests are swept by the leased background scheduler, and Node refuses internal dispatch without an approved record.
+Node creates a `DETECTED` incident and an `EmailApproval` record with only a SHA-256 token hash, emails active operators, and exposes a public HTML page at `/api/v1/approval/:token`. The decision is claimed atomically. Approve sets `DISPATCHED`, assigns a crew and notifies the crew; reject sets `OVERRIDDEN`. An optional operator note is trimmed to 500 characters and stored on the approval and audit record. A used token returns 409 and an expired token returns 410 and closes the open incident to `OVERRIDDEN`. Approval pages send `no-store`, `no-referrer` and `noindex` headers. Tokens are masked in request logs, expired requests are swept by the leased background scheduler, and Node refuses internal dispatch without an approved record. `GET /api/v1/approval/requests` gives authenticated operators and admins a sanitized queue without token hashes or recipient emails.
 
 ### Offline evaluation
 
-`python-service/app/evaluation.py` checks 227 deterministic cases: 101 risk band cases, 48 resource scenarios (218 required items), 48 routing cases, 24 brief-guard cases and 6 retrieval cases. Local result: every metric 1.00 in about 15 ms. Endpoints: `GET /v1/evaluation/status` and `POST /v1/evaluation/run`; results are stored in `evaluation_runs`. Disable the autonomous loop with `INTELLIGENCE_AUTONOMY_ENABLED=false` on deployments that should answer requests only.
+`python-service/app/evaluation.py` checks 233 deterministic cases: 101 risk band cases, 48 resource scenarios (218 required items), 48 routing cases, 24 brief-guard cases and 12 retrieval cases (including six paraphrases). Local result: every metric 1.00 in about 15 ms. Endpoints: `GET /v1/evaluation/status` and `POST /v1/evaluation/run`; results are stored in `evaluation_runs`. Disable the autonomous loop with `INTELLIGENCE_AUTONOMY_ENABLED=false` on deployments that should answer requests only.
 
 ---
 

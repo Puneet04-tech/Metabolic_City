@@ -134,7 +134,7 @@
 
 .signalRail {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: var(--space-3);
   flex: 0 0 auto;
   /* Each card is as tall as its own content. Stretching them made the shorter

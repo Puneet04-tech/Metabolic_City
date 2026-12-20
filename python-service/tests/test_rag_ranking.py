@@ -341,6 +341,23 @@ class RetrievalRankingTest(unittest.TestCase):
         scored = next(item for item in response["results"] if item["docId"] == document["docId"])
         self.assertEqual(scored["semanticScore"], 0.0)
 
+    def test_query_expansion_adds_flood_wording_for_a_puddle_report(self) -> None:
+        response = rag.retrieve(QUERY_CELL, "puddle on the street", k=3)
+        self.assertIn("underpass", response["queryExpansion"])
+        self.assertIn("drainage", response["queryExpansion"])
+        self.assertEqual(response["results"][0]["docId"], "incident-same-cell-flood")
+
+    def test_query_expansion_is_silent_without_a_trigger_word(self) -> None:
+        expanded, added = rag._expand_query_terms({"municipal", "risk"})
+        self.assertEqual(added, [])
+        self.assertEqual(expanded, {"municipal", "risk"})
+
+    def test_query_expansion_handles_power_and_garbage_paraphrases(self) -> None:
+        _, power_added = rag._expand_query_terms({"blackout"})
+        _, waste_added = rag._expand_query_terms({"trash"})
+        self.assertIn("transformer", power_added)
+        self.assertIn("sanitation", waste_added)
+
 
 class PersistDocumentTest(unittest.TestCase):
     def setUp(self) -> None:

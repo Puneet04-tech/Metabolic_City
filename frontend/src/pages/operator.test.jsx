@@ -30,6 +30,8 @@ describe('OperatorConsole', () => {
     expect(html).toContain('Risk summary');
     expect(html).toContain('Citizen &amp; field reports');
     expect(html).toContain('No citizen or field reports');
+    expect(html).toContain('Email approvals');
+    expect(html).toContain('No approval email is waiting');
   });
 });
 

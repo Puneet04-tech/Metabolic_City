@@ -1109,14 +1109,14 @@ def langgraph_slide():
     text(s, 7.06, 3.62, 5.5, 0.64, "HIGH / CRITICAL\nPlanner -> Approval -> Operations. Operator clicks the one-time link; Node dispatches.", 8.8, AMBER, True, spacing=0.95)
     shape(s, MSO_SHAPE.RECTANGLE, 0.55, 4.72, 12.23, 0.85, CARD, LINE)
     text(s, 0.78, 4.88, 11.7, 0.55,
-         "Approval gate: only a SHA-256 token hash is stored. Approve sets DISPATCHED and notifies the crew; reject or expiry sets OVERRIDDEN.\n227-case offline evaluation scores 1.00 on every metric.",
+         "Approval gate: only a SHA-256 token hash is stored. Approve sets DISPATCHED and notifies the crew; reject or expiry sets OVERRIDDEN.\n233-case offline evaluation scores 1.00 on every metric.",
          8.8, NAVY, True, spacing=0.98)
     shape(s, MSO_SHAPE.RECTANGLE, 0.55, 5.85, 12.23, 0.92, AMBER_S, None)
     text(s, 0.78, 6.0, 11.7, 0.56,
          "Hard stops: Node refuses internal dispatch without an approved record. Agents stay advisory; no online retraining.",
          10.0, AMBER, True, spacing=0.95)
     shape(s, MSO_SHAPE.RECTANGLE, 0.55, 6.95, 12.23, 0.01, AMBER)
-    notes(s, "The graph has five agents: Sentinel, Evidence, Planner, Approval and Operations. After Planner a conditional edge sends LOW/MODERATE runs directly to Operations and HIGH/CRITICAL runs through Approval. Sentinel resolves category, severity and effective risk. Evidence retrieves top-k context with seven-signal RAG and cell memory. Planner selects resources and crews and writes a guarded brief. Approval calls Node, which creates a DETECTED incident and emails active operators a one-time link stored only as a SHA-256 hash. Operations builds the dry-run notification plan and lifecycle guidance. The operator approves from the emailed HTML page; Node then sets DISPATCHED, assigns a crew and notifies the crew. Reject sets OVERRIDDEN; a used link returns 409 and an expired link returns 410 and closes the open incident. The 227-case offline evaluation covers risk bands, resources, routing, brief guard and retrieval.")
+    notes(s, "The graph has five agents: Sentinel, Evidence, Planner, Approval and Operations. After Planner a conditional edge sends LOW/MODERATE runs directly to Operations and HIGH/CRITICAL runs through Approval. Sentinel resolves category, severity and effective risk. Evidence retrieves top-k context with seven-signal RAG and cell memory. Planner selects resources and crews and writes a guarded brief. Approval calls Node, which creates a DETECTED incident and emails active operators a one-time link stored only as a SHA-256 hash. Operations builds the dry-run notification plan and lifecycle guidance. The operator approves from the emailed HTML page; Node then sets DISPATCHED, assigns a crew and notifies the crew. Reject sets OVERRIDDEN; a used link returns 409 and an expired link returns 410 and closes the open incident. The 233-case offline evaluation covers risk bands, resources, routing, brief guard and retrieval.")
 
 # 33 — Reliability and security
 def reliability_slide():

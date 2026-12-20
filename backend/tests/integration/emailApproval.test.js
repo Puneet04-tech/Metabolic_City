@@ -7,6 +7,7 @@ import { SpatialCell } from '../../src/models/SpatialCell.js';
 import { User } from '../../src/models/User.js';
 import {
   expireEmailApprovals,
+  listApprovalRequests,
   requestEmailApproval,
 } from '../../src/services/emailApproval.js';
 
@@ -76,13 +77,21 @@ describe('email approval end-to-end on the local test database', () => {
     const tokenMatch = emailBody.match(/\/api\/v1\/approval\/([a-f0-9]{64})/);
     expect(tokenMatch).toBeTruthy();
 
+    const queueBefore = await listApprovalRequests({ cityCode: 'CITY-MP-BPL' });
+    expect(queueBefore.pending).toHaveLength(1);
+    expect(queueBefore.pending[0].h3Index).toBe(cell.h3Index);
+    expect(queueBefore.pending[0].minutesLeft).toBeGreaterThan(0);
+    expect(JSON.stringify(queueBefore)).not.toContain('operator@example.test');
+    expect(JSON.stringify(queueBefore)).not.toContain('tokenHash');
+
     const response = await request(app)
       .post(`/api/v1/approval/${tokenMatch[1]}/decide`)
       .type('form')
-      .send({ decision: 'approve' });
+      .send({ decision: 'approve', note: '  Pump truck is already on the way.  ' });
 
     expect(response.status).toBe(200);
     expect(response.text).toContain('Approved and dispatched');
+    expect(response.text).toContain('Pump truck is already on the way.');
 
     const after = await Incident.findById(result.incidentId).lean();
     expect(after.status).toBe('DISPATCHED');
@@ -93,12 +102,49 @@ describe('email approval end-to-end on the local test database', () => {
 
     const approval = await EmailApproval.findById(result.approvalId).lean();
     expect(approval.status).toBe('approved');
+    expect(approval.decisionNote).toBe('Pump truck is already on the way.');
+    const queueAfter = await listApprovalRequests({ cityCode: 'CITY-MP-BPL' });
+    expect(queueAfter.pending).toHaveLength(0);
+    expect(queueAfter.recent[0].decisionNote).toBe('Pump truck is already on the way.');
     // A second click must not dispatch again.
     const replay = await request(app)
       .post(`/api/v1/approval/${tokenMatch[1]}/decide`)
       .type('form')
       .send({ decision: 'approve' });
     expect(replay.status).toBe(409);
+  });
+
+  it('rejects from the email link with a note and sends nothing to the crew', async () => {
+    const { cell, crew } = await seed();
+    let emailBody = '';
+    let emailsSent = 0;
+    const result = await requestEmailApproval(requestPayload(cell, crew), {
+      sendEmail: async (to, subject, body) => {
+        emailsSent += 1;
+        emailBody = body;
+        return { sent: true, provider: 'test', messageId: 'mail-reject' };
+      },
+    });
+    const tokenMatch = emailBody.match(/\/api\/v1\/approval\/([a-f0-9]{64})/);
+    expect(tokenMatch).toBeTruthy();
+
+    const response = await request(app)
+      .post(`/api/v1/approval/${tokenMatch[1]}/decide`)
+      .type('form')
+      .send({ decision: 'reject', note: 'False alarm; no flooding on site.' });
+
+    expect(response.status).toBe(200);
+    expect(response.text).toContain('Rejected');
+    expect(response.text).toContain('False alarm; no flooding on site.');
+    expect(emailsSent).toBe(1);
+
+    const incident = await Incident.findById(result.incidentId).lean();
+    expect(incident.status).toBe('OVERRIDDEN');
+    expect(incident.overrideReason).toContain('False alarm; no flooding on site.');
+    const approval = await EmailApproval.findById(result.approvalId).lean();
+    expect(approval.status).toBe('rejected');
+    expect(approval.decisionNote).toBe('False alarm; no flooding on site.');
+    expect(approval.dispatch).toBeUndefined();
   });
 
   it('closes the DETECTED incident when the approval link expires', async () => {

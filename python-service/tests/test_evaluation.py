@@ -33,7 +33,7 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual(result["cases"]["resource"], 48)
         self.assertEqual(result["cases"]["routing"], 48)
         self.assertEqual(result["cases"]["briefGuard"], 24)
-        self.assertEqual(result["cases"]["retrieval"], 6)
+        self.assertEqual(result["cases"]["retrieval"], 12)
 
     def test_the_brief_guard_rejects_a_conflicting_llm_brief(self) -> None:
         result = run_evaluation()

@@ -128,6 +128,9 @@ export default function ThresholdForm() {
   }, [dirty]);
 
   const changed = preview?.preview?.filter((entry) => entry.currentRiskLevel !== entry.projectedRiskLevel) ?? [];
+  const summary = preview?.summary ?? {};
+  const criticalNow = summary.currentCriticalCount ?? preview?.criticalCountCurrent ?? 0;
+  const criticalAfter = summary.projectedCriticalCount ?? preview?.criticalCountProjected ?? 0;
 
   return (
     <section className={styles.panel} aria-label="Risk thresholds">
@@ -215,20 +218,38 @@ export default function ThresholdForm() {
           <dl className={styles.previewFacts}>
             <div>
               <dt>Critical now</dt>
-              <dd>{preview.criticalCountCurrent}</dd>
+              <dd>{criticalNow}</dd>
             </div>
             <div>
               <dt>Critical after</dt>
-              <dd>{preview.criticalCountProjected}</dd>
+              <dd>{criticalAfter}</dd>
             </div>
             <div>
               <dt>Cells changing band</dt>
-              <dd>{changed.length}</dd>
+              <dd>{summary.changedCells ?? changed.length}</dd>
             </div>
             <div>
               <dt>Cells checked</dt>
-              <dd>{preview.preview?.length ?? 0}</dd>
+              <dd>{summary.totalEvaluated ?? preview.preview?.length ?? 0}</dd>
             </div>
+            {summary.averageAbsoluteDelta !== undefined ? (
+              <div>
+                <dt>Average movement</dt>
+                <dd>{Number(summary.averageAbsoluteDelta).toFixed(2)}</dd>
+              </div>
+            ) : null}
+            {summary.maxIncrease !== undefined ? (
+              <div>
+                <dt>Largest increase</dt>
+                <dd>+{Number(summary.maxIncrease).toFixed(2)}</dd>
+              </div>
+            ) : null}
+            {summary.maxDecrease !== undefined ? (
+              <div>
+                <dt>Largest decrease</dt>
+                <dd>{Number(summary.maxDecrease).toFixed(2)}</dd>
+              </div>
+            ) : null}
           </dl>
           {changed.length ? (
             <ul className={styles.changedList}>

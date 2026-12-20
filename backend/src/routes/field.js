@@ -10,6 +10,7 @@ import { congestionLevelFor } from '../services/trafficService.js';
 import { safeUrl } from '../middleware/security.js';
 import { cityScope } from '../utils/cityScope.js';
 import { requireValidInput } from '../middleware/validate.js';
+import { buildFieldSummary } from '../utils/fieldSummary.js';
 
 const router = express.Router();
 const allowedStatuses = ['ACKNOWLEDGED', 'ARRIVED', 'RESOLVED'];
@@ -56,6 +57,42 @@ router.get('/tasks', protect, authorize('field', 'admin'), async (req, res, next
     );
 
     return res.json({ count: withAge.length, incidents: withAge });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// GET /api/v1/field/summary - Counts and resolution time for this crew's board
+router.get('/summary', protect, authorize('field', 'admin'), async (req, res, next) => {
+  try {
+    const staleHours = Number(process.env.FIELD_TASK_STALE_HOURS) || 72;
+    const now = Date.now();
+    const openQuery = {
+      ...cityScope(req.user),
+      $or: [
+        { assignedCrewId: req.user._id },
+        { status: 'APPROVED', assignedCrewId: { $exists: false } },
+        { status: 'DISPATCHED', assignedCrewId: req.user._id },
+      ],
+      status: { $in: OPEN_STATUSES },
+    };
+    const thirtyDaysAgo = new Date(now - 30 * 24 * 60 * 60 * 1000);
+    const resolvedQuery = {
+      ...cityScope(req.user),
+      assignedCrewId: req.user._id,
+      status: 'RESOLVED',
+      resolvedAt: { $gte: thirtyDaysAgo },
+    };
+    const [open, resolved] = await Promise.all([
+      Incident.find(openQuery).select('status detectedAt').limit(200).lean(),
+      Incident.find(resolvedQuery)
+        .select('detectedAt dispatchedAt resolvedAt acknowledgedAt arrivedAt')
+        .sort({ resolvedAt: -1 })
+        .limit(200)
+        .lean(),
+    ]);
+
+    return res.json(buildFieldSummary({ openTasks: open, resolvedTasks: resolved, staleHours, now }));
   } catch (error) {
     return next(error);
   }

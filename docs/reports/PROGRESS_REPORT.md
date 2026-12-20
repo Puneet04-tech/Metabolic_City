@@ -12,7 +12,7 @@
 
 **Status:** Working end-to-end prototype with the MERN platform and Python intelligence capability set implemented.
 
-> **Update 20 December 2026:** this report covers the November baseline. Since then the workflow is a five-agent LangGraph graph (Sentinel, Evidence, Planner, Approval, Operations) with a LOW/MODERATE branch that skips Approval for HIGH/CRITICAL human-in-the-loop email approval, a SHA-256 one-time token gate, expiry sweep, 227-case offline evaluation (all metrics 1.00), local HTTP latency benchmark and green GitHub Actions CI. See `README.md` and `docs/reports/PORTFOLIO_METRICS.md` for current verified numbers.
+> **Update 20 December 2026:** this report covers the November baseline. Since then the workflow is a five-agent LangGraph graph (Sentinel, Evidence, Planner, Approval, Operations) with a LOW/MODERATE branch that skips Approval for HIGH/CRITICAL human-in-the-loop email approval, a SHA-256 one-time token gate, expiry sweep, 233-case offline evaluation (all metrics 1.00), local HTTP latency benchmark and green GitHub Actions CI. See `README.md` and `docs/reports/PORTFOLIO_METRICS.md` for current verified numbers.
 
 ---
 
@@ -193,7 +193,7 @@ All capabilities below are implemented in the repository and are listed against 
 - Evidence assembly from cell state, alerts, forecasts and retrieved documents.
 - Recommendation and dry-run notification plan with a brief guard against conflicting LLM output.
 - Hard stops: no dispatch, no SMS and no incident-status mutation without operator email approval; no online retraining.
-- Email approval (added 20 December 2026): one-time SHA-256-hashed link, atomic approve/reject, replay blocked with 409, expiry closed to `OVERRIDDEN`, token masked in logs, leased expiry sweep. A 227-case offline evaluation covers risk bands, resources, routing, brief guard and retrieval.
+- Email approval (added 20 December 2026): one-time SHA-256-hashed link, atomic approve/reject, replay blocked with 409, expiry closed to `OVERRIDDEN`, token masked in logs, leased expiry sweep. A 233-case offline evaluation covers risk bands, resources, routing, brief guard and retrieval.
 
 **Evidence:** `python-service/app/agents.py`, `python-service/app/evaluation.py`, `agent_runs` collection, `docs/reports/PORTFOLIO_METRICS.md`.
 
@@ -310,7 +310,7 @@ Formal review every 10 days from 15 November 2026 to 10 March 2027. Informal wee
 | 02 | 25 Nov 2026 | Cell memory and multi-resolution | Memory and parent/child endpoints | ________________ | ________________ |
 | 03 | 5 Dec 2026 | Graph analytics | Centrality, critical hub and routes | ________________ | ________________ |
 | 04 | 15 Dec 2026 | Hybrid RAG and Cloudflare | Retrieval ranking, embeddings, rebuild | ________________ | ________________ |
-| 05 | 25 Dec 2026 | LangGraph advisory workflow | Five-agent trace, conditional branch, email approval gate and 227-case evaluation | ________________ | ________________ |
+| 05 | 25 Dec 2026 | LangGraph advisory workflow | Five-agent trace, conditional branch, email approval gate and 233-case evaluation | ________________ | ________________ |
 | 06 | 4 Jan 2027 | Realtime synchronisation | Change streams, polling fallback, status | ________________ | ________________ |
 | 07 | 14 Jan 2027 | Data quality and provenance | `/v1/data-quality` and UI panel | ________________ | ________________ |
 | 08 | 24 Jan 2027 | API contract and access boundary | Proxy routes and response contract | ________________ | ________________ |

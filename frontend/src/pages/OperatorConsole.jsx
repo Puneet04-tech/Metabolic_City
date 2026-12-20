@@ -8,6 +8,7 @@ import CellList from '../components/Operator/CellList';
 import LensFilter from '../components/Operator/LensFilter';
 import ForecastModelPanel from '../components/Operator/ForecastModelPanel';
 import LiveAlerts from '../components/Operator/LiveAlerts';
+import PendingApprovals from '../components/Operator/PendingApprovals';
 import ReportVerificationPanel from '../components/Operator/ReportVerificationPanel';
 import SummaryStrip from '../components/Operator/SummaryStrip';
 import TelemetryStatus from '../components/Operator/TelemetryStatus';
@@ -330,6 +331,7 @@ export default function OperatorConsole() {
           <LiveAlerts alerts={alerts} threshold={threshold} onSelect={selectAlert} />
           <ReportVerificationPanel alerts={alerts} onSelect={selectAlert} />
           <ForecastModelPanel accuracy={forecastAccuracy} />
+          <PendingApprovals />
         </div>
 
         {relative && relativeAvailable ? (

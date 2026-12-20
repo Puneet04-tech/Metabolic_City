@@ -37,6 +37,7 @@ const emailApprovalSchema = new mongoose.Schema(
     decidedAt: Date,
     decisionChannel: { type: String, default: null },
     decidedByEmail: { type: String, default: null },
+    decisionNote: { type: String, default: null, maxlength: 500 },
     dispatch: { type: mongoose.Schema.Types.Mixed },
   },
   { timestamps: true }

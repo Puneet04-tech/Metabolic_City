@@ -85,11 +85,10 @@ The caution band is fixed at 5 by the risk engine
 (`backend/src/engine/risk.js`). The critical threshold defaults to 7
 (`backend/src/models/ConfigWeights.js`).
 
-> **Known backend inconsistency.** `backend/src/services/spatialAnalysis.js`
-> still classifies a neighbourhood aggregate as `HIGH` from 4, while
-> `backend/src/engine/risk.js` and `backend/src/routes/admin.js` use 5. This
-> affects the neighbourhood roll-up only, not the per-cell band the UI shows.
-> Fixing it is backend work and is out of scope for the frontend.
+> **Resolved 20 December 2026.** `backend/src/services/spatialAnalysis.js` now
+> uses the shared `classifyRiskLevel` and the active admin threshold for
+> neighbourhood and city roll-ups, so it matches `backend/src/engine/risk.js`
+> and the per-cell band the UI shows.
 
 ## Follow-ups that need backend endpoints first
 

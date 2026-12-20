@@ -44,6 +44,9 @@ jobs:
       - name: Install Python dependencies
         working-directory: python-service
         run: pip install -r requirements.txt
+      - name: Compile check
+        working-directory: python-service
+        run: python -m compileall -q app
       - name: Unit and evaluation tests
         working-directory: python-service
         run: python -m unittest discover -s tests -t .

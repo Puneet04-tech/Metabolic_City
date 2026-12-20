@@ -425,6 +425,42 @@ def _temporal_score(document: dict[str, Any]) -> float:
     return min(1.0, score)
 
 
+# Domain words a short field report may use instead of the wording stored in
+# past incidents. Expansion only runs when a trigger word is present, so a
+# normal query does not pick up unrelated traffic or flood vocabulary.
+SYNONYM_GROUPS: list[tuple[frozenset[str], frozenset[str]]] = [
+    (
+        frozenset({"puddle", "puddles", "ponding", "waterlogging", "flood", "flooding", "inundation"}),
+        frozenset({"rain", "rainfall", "drain", "drainage", "underpass", "pump", "dewatering"}),
+    ),
+    (
+        frozenset({"jam", "gridlock", "congestion", "collision", "accident", "closure"}),
+        frozenset({"traffic", "closure", "collision", "diversion", "recovery", "vehicle", "lane"}),
+    ),
+    (
+        frozenset({"trash", "litter", "dumping", "garbage"}),
+        frozenset({"garbage", "dumping", "sanitation", "waste"}),
+    ),
+    (
+        frozenset({"blackout", "outage", "electricity"}),
+        frozenset({"power", "outage", "electricity", "transformer"}),
+    ),
+    (
+        frozenset({"branch", "storm"}),
+        frozenset({"fallen", "tree", "blocked", "cutting"}),
+    ),
+]
+
+
+def _expand_query_terms(terms: set[str]) -> tuple[set[str], list[str]]:
+    """Add domain synonyms for a matching trigger word."""
+    expanded = set(terms)
+    for triggers, additions in SYNONYM_GROUPS:
+        if terms & triggers:
+            expanded.update(additions)
+    return expanded, sorted(expanded - terms)
+
+
 def _unigrams(text: str) -> set[str]:
     """The content words of a text, without stopwords."""
     return {token for token in TOKEN_RE.findall((text or "").lower()) if token not in STOPWORDS}
@@ -566,7 +602,8 @@ def retrieve(
 
     query_text = query or f"municipal risk incident in cell {h3_index}"
     query_vector, query_provider = embedding_with_provider(query_text)
-    query_terms = _unigrams(query_text)
+    base_terms = _unigrams(query_text)
+    query_terms, expanded_terms = _expand_query_terms(base_terms)
     documents = list(db().knowledge_documents.find({}).limit(1000))
     idf = _idf(documents)
 
@@ -649,9 +686,10 @@ def retrieve(
         "incidents": [item for item in results if item["sourceType"] == "historical_incident"],
         "sops": [item for item in results if item["sourceType"] == "municipal_playbook"],
         "method": (
-            "hybrid retrieval: vector + lexical + spatial + temporal + "
-            "recency + city + outcome, then diversified"
+            "hybrid retrieval: vector + lexical with query expansion + spatial + "
+            "temporal + recency + city + outcome, then diversified"
         ),
+        "queryExpansion": expanded_terms,
         "weights": WEIGHTS,
         "minScore": min_score,
         "weakMatch": weak,
