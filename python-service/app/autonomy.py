@@ -5,7 +5,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from .agents import run_workflow
+from .agents import AGENT_ROLES, run_workflow
 from .common import to_float as _number, utcnow_naive as _utcnow
 from .config import settings
 from .db import db
@@ -73,9 +73,14 @@ class AgentAutonomy:
     inside the evidence window, and the cell must have been observed inside it.
     A cell whose stored alert has since been resolved or expired is skipped
     rather than opened as a CRITICAL run. A per-cell cooldown and an hourly
-    budget bound the work. When INTELLIGENCE_AGENT_ACTIONS is enabled these
-    runs may commit real backend actions (dispatch, SMS, escalation); the
-    per-run record carries an ``actions`` list either way.
+    budget bound the work.
+
+    Every run walks the five agents: Sentinel, Evidence, Planner, Approval and
+    Operations. For HIGH or CRITICAL events the Approval Agent emails the
+    operator a one-time link with the dispatch plan. The operator approves from
+    that link without going to a site or console. Only then does the Node
+    backend change status to DISPATCHED, assign the crew and notify the crew.
+    The loop then reads the new status on its next pass.
     """
 
     def __init__(self) -> None:
@@ -137,6 +142,8 @@ class AgentAutonomy:
                 "lastCandidates": self.last_candidates,
                 "lastSkipped": self.last_skipped,
                 "lastError": self.last_error,
+                "approvalChannel": "email",
+                "agents": AGENT_ROLES,
             }
 
     # ---- decision loop -------------------------------------------------
@@ -296,12 +303,13 @@ class AgentAutonomy:
             self.total_runs += 1
             self.last_run_at = now
         logger.info(
-            "Autonomous agent run %s on %s (%s, %s/%s).",
+            "Autonomous 5-agent run %s on %s (%s, %s/%s, email approval %s).",
             result.get("runId"),
             h3_index,
             reason,
             result.get("severity"),
             result.get("urgency"),
+            (result.get("approval") or {}).get("status"),
         )
         return True
 

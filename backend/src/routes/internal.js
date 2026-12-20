@@ -5,9 +5,9 @@ import { SpatialCell } from '../models/SpatialCell.js';
 import { Incident } from '../models/Incident.js';
 import { User } from '../models/User.js';
 import { AuditLog } from '../models/AuditLog.js';
-import { synthesizeAction } from '../services/actionSynthesizer.js';
 import { sendSms } from '../services/sms.js';
 import { sendEmail } from '../services/email.js';
+import { requestEmailApproval } from '../services/emailApproval.js';
 import { broadcastIncident } from '../engine/stream.js';
 import { getCityCodeVariants, isSameCity } from '../services/cityConfig.js';
 
@@ -18,10 +18,11 @@ const router = express.Router();
  *
  * The agents run their LangGraph reasoning inside the Python service but the
  * incident lifecycle, crew records, SMS gateway and Socket.IO broadcasts all
- * live here. This route is the only write path back: it is guarded by a
+ * live here. This route is the only write path back. It is guarded by a
  * shared secret (INTELLIGENCE_ACTION_KEY) instead of a user JWT, because the
- * caller is a service, not a person. Every action still writes an AuditLog
- * entry so operator consoles can see exactly what the agent did.
+ * caller is a service, not a person. Field dispatch still requires an
+ * operator-approved incident: PRD rule 4, human approval for critical actions.
+ * Every action writes an AuditLog entry.
  */
 function requireIntelligenceKey(req, res, next) {
   const configuredKey = process.env.INTELLIGENCE_ACTION_KEY;
@@ -39,6 +40,11 @@ function requireIntelligenceKey(req, res, next) {
 }
 
 const OPEN_STATUSES = ['APPROVED', 'DISPATCHED', 'ACKNOWLEDGED', 'ARRIVED'];
+
+/** True only for an incident an operator approved through the decision flow. */
+export function isOperatorApprovedIncident(incident) {
+  return Boolean(incident && incident.operatorId && incident.operatorDecisionAt);
+}
 
 async function latestOpenIncident(h3Index) {
   return Incident.findOne({ h3Index, status: { $in: OPEN_STATUSES } })
@@ -61,22 +67,13 @@ async function handleDispatch(body) {
     throw error;
   }
 
-  let incident = await latestOpenIncident(h3Index);
-  let created = false;
-
-  if (!incident) {
-    const action = await synthesizeAction(cell);
-    const doc = await Incident.create({
-      h3Index: cell.h3Index,
-      cityCode: cell.cityCode || undefined,
-      riskScore: cell.compositeRisk,
-      scores: cell.scores,
-      action,
-      status: 'APPROVED',
-      operatorDecisionAt: new Date(),
-    });
-    incident = doc.toObject ? doc.toObject() : doc;
-    created = true;
+  const incident = await latestOpenIncident(h3Index);
+  if (!incident || !isOperatorApprovedIncident(incident)) {
+    const error = new Error(
+      'Field dispatch requires an operator-approved incident. Approve the cell in the operator console first.'
+    );
+    error.status = 409;
+    throw error;
   }
 
   // Already dispatched/acknowledged/on-site: do not double-assign a crew.
@@ -86,7 +83,6 @@ async function handleDispatch(body) {
       dispatched: false,
       reason: `incident already ${incident.status.toLowerCase()}`,
       incident,
-      created,
     };
   }
 
@@ -148,7 +144,6 @@ async function handleDispatch(body) {
       h3Index,
       runId: runId || null,
       crewId: String(crew._id),
-      incidentCreated: created,
       smsSent: Boolean(sms?.sent),
       emailSent: Boolean(email?.sent),
     },
@@ -162,7 +157,6 @@ async function handleDispatch(body) {
     crew: { id: String(crew._id), name: crew.name },
     sms,
     email,
-    created,
   };
 }
 
@@ -268,8 +262,12 @@ router.post('/agent-action', requireIntelligenceKey, async (req, res, next) => {
     if (action === 'dispatch') return res.json(await handleDispatch(req.body));
     if (action === 'escalate') return res.json(await handleEscalate(req.body));
     if (action === 'notify') return res.json(await handleNotify(req.body));
+    // The autonomous loop asks for human approval here. This action only
+    // creates a pending approval and sends the email; it never dispatches.
+    if (action === 'approval-request') return res.json(await requestEmailApproval(req.body));
     return res.status(422).json({ message: 'Unknown agent action.' });
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ message: error.message });
     return next(error);
   }
 });

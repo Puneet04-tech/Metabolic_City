@@ -7,7 +7,7 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, StateGraph
 
-from .backend_client import dispatch as backend_dispatch, escalate as backend_escalate
+from .backend_client import request_approval
 from .common import CITY_FAMILIES, canonical_city, to_datetime as _dt, to_float as _number
 from .config import settings
 from .db import db, json_safe
@@ -37,6 +37,36 @@ BASE_RESOLUTION_MINUTES = {"CRITICAL": 90, "HIGH": 150, "MODERATE": 240, "LOW": 
 # An incident open for this many escalation windows counts as a deviation.
 DEVIATION_WINDOWS = 2
 
+# The five agents that run the whole loop, in order. The graph nodes below use
+# these roles: Sentinel -> Evidence -> Planner -> Approval -> Operations.
+AGENT_ROLES = [
+    {
+        "id": "sentinel",
+        "name": "Sentinel Agent",
+        "responsibility": "Detects the event and scores the risk from live signals.",
+    },
+    {
+        "id": "evidence",
+        "name": "Evidence Agent",
+        "responsibility": "Retrieves similar incidents and playbook evidence.",
+    },
+    {
+        "id": "planner",
+        "name": "Planner Agent",
+        "responsibility": "Selects resources, crews and the dispatch message.",
+    },
+    {
+        "id": "approval",
+        "name": "Approval Agent",
+        "responsibility": "Emails the plan to the operator for one-click approval.",
+    },
+    {
+        "id": "operations",
+        "name": "Operations Agent",
+        "responsibility": "Tracks status, advises escalation and stores learning.",
+    },
+]
+
 
 class IncidentState(TypedDict, total=False):
     runId: str
@@ -63,6 +93,7 @@ class IncidentState(TypedDict, total=False):
     progress: dict[str, Any]
     escalation: dict[str, Any]
     learning: dict[str, Any]
+    approval: dict[str, Any]
     trace: list[dict[str, Any]]
     canAct: bool
     actions: list[dict[str, Any]]
@@ -81,13 +112,9 @@ def _trace(state: IncidentState, node: str, summary: str, started: float, detail
     return [*(state.get("trace") or []), entry]
 
 
-def _action_severities() -> set[str]:
-    """Severities allowed to take real backend actions."""
-    return set(settings.action_severities)
-
-
 def _can_act(state: IncidentState) -> bool:
-    return bool(state.get("canAct")) and settings.agent_actions_enabled
+    """Agents never commit field actions. Operator approval is mandatory."""
+    return False
 
 
 def _incident_category(
@@ -357,7 +384,7 @@ def communication(state: IncidentState) -> IncidentState:
         f"Effective risk {_number(effective):.1f}/10 (cell {_number(cell.get('compositeRisk')):.1f}, "
         f"active alert {alert_severity:.1f}) | {state.get('category')} | "
         f"{action_word}: {', '.join(resources[:3]) or 'field inspection'}. "
-        + ("Agent authorized to dispatch." if state.get("canAct") else "Operator confirmation required.")
+        + "Operator confirmation required."
     )
     fallback = (
         f"{state.get('severity')} priority in {cell.get('h3Index')}. "
@@ -388,12 +415,8 @@ def communication(state: IncidentState) -> IncidentState:
             {"channel": "operator", "status": "queued-in-advisory", "message": "Incident brief attached to the cell."},
             {
                 "channel": "field-crew",
-                "status": "agent-dispatch" if state.get("canAct") else "not-sent",
-                "message": (
-                    "Dispatch SMS sent by the backend when the execution agent commits the assignment."
-                    if state.get("canAct")
-                    else f"{len(state.get('assignedCrews') or [])} crew options prepared; dispatch remains an operator action."
-                ),
+                "status": "not-sent",
+                "message": f"{len(state.get('assignedCrews') or [])} crew options prepared; dispatch requires operator approval.",
             },
             {"channel": "emergency-services", "status": "not-sent", "message": "Only a critical operator-approved incident should page emergency services."},
         ],
@@ -404,6 +427,130 @@ def communication(state: IncidentState) -> IncidentState:
             started,
             {"briefProvider": brief.get("provider"), "dispatch": dispatch},
         ),
+    }
+
+
+SEVERITY_LADDER = ["LOW", "MODERATE", "HIGH", "CRITICAL"]
+
+
+def approval_route(
+    severity: str | None,
+    *,
+    enabled: bool = True,
+    min_severity: str = "HIGH",
+) -> str:
+    """Graph branch: only events at or above the threshold reach the Approval Agent."""
+    allowed = (
+        SEVERITY_LADDER[SEVERITY_LADDER.index(min_severity):]
+        if min_severity in SEVERITY_LADDER
+        else ["HIGH", "CRITICAL"]
+    )
+    if enabled and str(severity or "LOW").upper() in allowed:
+        return "approval_agent"
+    return "operations_agent"
+
+
+def route_after_planning(state: IncidentState) -> str:
+    return approval_route(
+        state.get("severity"),
+        enabled=settings.email_approval_enabled,
+        min_severity=settings.email_approval_min_severity,
+    )
+
+
+def approval_agent(state: IncidentState) -> IncidentState:
+    """Ask the operator to approve the plan by email.
+
+    This node never dispatches. It sends the plan to the Node backend, which
+    emails a one-time approval link to the operator. The crew is dispatched and
+    the incident status changes only after the operator clicks approve.
+    """
+    started = time.perf_counter()
+    cell = state.get("cell") or {}
+    incident = state.get("incident") or {}
+    status = str(incident.get("status") or "").upper()
+    severity = str(state.get("severity") or "LOW")
+    notifications = list(state.get("notifications") or [])
+    blocked = {"APPROVED", "DISPATCHED", "ACKNOWLEDGED", "ARRIVED", "RESOLVED", "OVERRIDDEN"}
+
+    if severity not in settings.email_approval_severities:
+        result: dict[str, Any] = {
+            "status": "not-required",
+            "reason": f"{severity} is below the email approval threshold ({settings.email_approval_min_severity}).",
+        }
+    elif status in blocked:
+        result = {"status": "not-required", "reason": f"Incident is already {status}."}
+    elif not settings.email_approval_enabled:
+        result = {"status": "disabled", "reason": "Email approval is disabled."}
+    elif not settings.action_key:
+        result = {"status": "not-configured", "reason": "INTELLIGENCE_ACTION_KEY is not configured."}
+    else:
+        crews = state.get("assignedCrews") or []
+        assessment = state.get("riskAssessment") or {}
+        try:
+            response = request_approval(
+                cell.get("h3Index", ""),
+                incident_id=str(incident.get("_id")) if incident.get("_id") else None,
+                run_id=state.get("runId", ""),
+                severity=severity,
+                effective_risk=_number(assessment.get("effectiveRisk", cell.get("compositeRisk"))),
+                dispatch_message=state.get("dispatchMessage") or "",
+                recommended_resources=state.get("recommendedResources") or [],
+                crew_id=crews[0].get("id") if crews else None,
+                category=state.get("category"),
+            )
+        except Exception as error:
+            result = {
+                "status": "failed",
+                "channel": "email",
+                "reason": f"{type(error).__name__}: {str(error)[:200]}",
+            }
+        else:
+            if response.get("emailed"):
+                result = {
+                    "status": "email-sent",
+                    "channel": "email",
+                    "approvalId": response.get("approvalId"),
+                    "incidentId": response.get("incidentId"),
+                    "operators": response.get("operators"),
+                    "expiresAt": response.get("expiresAt"),
+                    "note": (
+                        "Approval email sent. The operator must open the link and approve. "
+                        "Nothing is dispatched until then."
+                    ),
+                }
+            else:
+                result = {
+                    "status": "not-sent",
+                    "channel": "email",
+                    "reason": response.get("reason") or "email-not-sent",
+                    "note": "No approval email was sent. Nothing is dispatched.",
+                }
+
+    channel_status = {
+        "email-sent": "sent",
+        "not-required": "not-required",
+        "disabled": "disabled",
+        "not-configured": "not-configured",
+        "failed": "failed",
+    }.get(result.get("status"), "not-sent")
+    notifications.append(
+        {
+            "channel": "operator-email",
+            "status": channel_status,
+            "message": result.get("note") or result.get("reason") or "Operator email approval.",
+        }
+    )
+    summary = (
+        "Approval email sent to the operator."
+        if result.get("status") == "email-sent"
+        else f"Approval email {result.get('status')}: {result.get('reason', '')}".strip()
+    )
+    return {
+        **state,
+        "approval": result,
+        "notifications": notifications,
+        "trace": _trace(state, "approval_agent", summary, started, result),
     }
 
 
@@ -426,58 +573,10 @@ def execution(state: IncidentState) -> IncidentState:
         "elapsedMinutes": elapsed,
         "deviationDetected": deviation,
         "resolved": status == "RESOLVED",
-        "note": "The execution agent reads the persisted incident; it does not move crews or change status.",
+        "note": "The execution agent reads the persisted incident; it does not move crews or change status. Field dispatch requires operator approval.",
     }
 
     actions = list(state.get("actions") or [])
-    # Autonomous mode: the agent commits the dispatch itself through the
-    # backend's internal action endpoint. Advisory mode only describes it.
-    if (
-        _can_act(state)
-        and state.get("severity") in _action_severities()
-        and status in ("", "DETECTED", "DRY_RUN", "APPROVED")
-    ):
-        crew = (state.get("assignedCrews") or [{}])[0] or {}
-        try:
-            result = backend_dispatch(
-                cell.get("h3Index", ""),
-                crew.get("id"),
-                state.get("dispatchMessage"),
-                state.get("runId", ""),
-            )
-            dispatched_incident = result.get("incident") or {}
-            actions.append({
-                "type": "dispatch",
-                "ok": True,
-                "dispatched": result.get("dispatched"),
-                "reason": result.get("reason"),
-                "incidentId": dispatched_incident.get("_id"),
-                "status": dispatched_incident.get("status"),
-                "crewId": (result.get("crew") or {}).get("id"),
-                "sms": result.get("sms"),
-                "email": result.get("email"),
-            })
-            progress.update({
-                "status": dispatched_incident.get("status") or status,
-                "stage": "crew-assigned" if result.get("dispatched") else stage,
-                "executedBy": "agent",
-                "note": "Agent dispatched the incident through the backend action API.",
-            })
-            # Keep the state's incident in sync so the escalation node can
-            # act on the incident the agent just created or updated.
-            if dispatched_incident.get("_id"):
-                state = {
-                    **state,
-                    "incident": {
-                        **incident,
-                        "_id": dispatched_incident.get("_id"),
-                        "status": dispatched_incident.get("status"),
-                        "detectedAt": dispatched_incident.get("detectedAt") or incident.get("detectedAt"),
-                    },
-                }
-        except Exception as error:
-            actions.append({"type": "dispatch", "ok": False, "error": str(error)[:240]})
-            progress["note"] = f"Agent dispatch attempted but failed: {str(error)[:160]}"
 
     return {
         **state,
@@ -504,19 +603,9 @@ def escalation(state: IncidentState) -> IncidentState:
         and ((elapsed is not None and elapsed >= threshold) or progress.get("deviationDetected") or progress.get("stage") == "escalated")
     )
     actions = list(state.get("actions") or [])
+    # Escalation is a recommendation for the operator. The Node escalation
+    # monitor owns any persisted status change and notification.
     executed = False
-    if should_escalate and _can_act(state) and (state.get("incident") or {}).get("_id"):
-        try:
-            result = backend_escalate(str(state["incident"]["_id"]), state.get("runId", ""))
-            actions.append({
-                "type": "escalate",
-                "ok": True,
-                "escalated": result.get("escalated"),
-                "reason": result.get("reason"),
-            })
-            executed = bool(result.get("escalated"))
-        except Exception as error:
-            actions.append({"type": "escalate", "ok": False, "error": str(error)[:240]})
     # The reason must name the rule that fired. A deviation or a status that is
     # already escalated can recommend escalation with no elapsed time at all.
     if not should_escalate:
@@ -534,11 +623,7 @@ def escalation(state: IncidentState) -> IncidentState:
         "triggeredBy": triggered_by,
         "action": "notify-administrator-and-request-backup" if should_escalate else "continue-monitoring",
         "executed": executed,
-        "note": (
-            "Agent escalated the incident through the backend action API."
-            if executed
-            else "Advisory only. The Node escalation monitor owns the persisted escalation state."
-        ),
+        "note": "Advisory only. The Node escalation monitor owns the persisted escalation state.",
     }
     return {
         **state,
@@ -599,24 +684,49 @@ def learning(state: IncidentState) -> IncidentState:
     }
 
 
+# ---- The five agents that run the whole loop -------------------------------
+
+
+def sentinel_agent(state: IncidentState) -> IncidentState:
+    """Agent 1: detect the event, then score the risk."""
+    return risk_assessment(detect_incident(state))
+
+
+def evidence_agent(state: IncidentState) -> IncidentState:
+    """Agent 2: retrieve similar incidents and playbook evidence."""
+    return context_retrieval(state)
+
+
+def planner_agent(state: IncidentState) -> IncidentState:
+    """Agent 3: allocate resources and crews, then write the dispatch."""
+    return communication(resource_allocation(state))
+
+
+def operations_agent(state: IncidentState) -> IncidentState:
+    """Agent 5: track status, advise escalation and store learning."""
+    state = execution(state)
+    state = escalation(state)
+    return learning(state)
+
+
 workflow = StateGraph(IncidentState)
-workflow.add_node("detect_incident", detect_incident)
-workflow.add_node("risk_assessment", risk_assessment)
-workflow.add_node("context_retrieval", context_retrieval)
-workflow.add_node("resource_allocation", resource_allocation)
-workflow.add_node("communication", communication)
-workflow.add_node("execution", execution)
-workflow.add_node("escalation_agent", escalation)
-workflow.add_node("learning_agent", learning)
-workflow.set_entry_point("detect_incident")
-workflow.add_edge("detect_incident", "risk_assessment")
-workflow.add_edge("risk_assessment", "context_retrieval")
-workflow.add_edge("context_retrieval", "resource_allocation")
-workflow.add_edge("resource_allocation", "communication")
-workflow.add_edge("communication", "execution")
-workflow.add_edge("execution", "escalation_agent")
-workflow.add_edge("escalation_agent", "learning_agent")
-workflow.add_edge("learning_agent", END)
+workflow.add_node("sentinel_agent", sentinel_agent)
+workflow.add_node("evidence_agent", evidence_agent)
+workflow.add_node("planner_agent", planner_agent)
+workflow.add_node("approval_agent", approval_agent)
+workflow.add_node("operations_agent", operations_agent)
+workflow.set_entry_point("sentinel_agent")
+workflow.add_edge("sentinel_agent", "evidence_agent")
+workflow.add_edge("evidence_agent", "planner_agent")
+# Real branching: LOW/MODERATE go straight to Operations; HIGH/CRITICAL must
+# pass through the Approval Agent, which emails the operator.
+workflow.add_conditional_edges(
+    "planner_agent",
+    route_after_planning,
+    {"approval_agent": "approval_agent", "operations_agent": "operations_agent"},
+)
+workflow.add_edge("approval_agent", "operations_agent")
+workflow.add_edge("operations_agent", END)
 incident_graph = workflow.compile()
 
 
@@ -645,9 +755,10 @@ def run_workflow(
     memory = build_memory(h3_index)
     signal_state = live_signal(cell)
     run_id = str(uuid.uuid4())
-    # Autonomous sweeps may commit real actions; operator-triggered runs stay
-    # advisory unless the caller explicitly passes act=true.
-    can_act = settings.agent_actions_enabled and (trigger == "autonomous" or act)
+    # Every run is advisory. The PRD requires operator approval before any
+    # field dispatch, SMS or incident status change. `act` is kept in the
+    # signature for API compatibility and has no effect.
+    can_act = False
     initial: IncidentState = {
         "runId": run_id,
         "h3Index": h3_index,
@@ -660,7 +771,9 @@ def run_workflow(
         "canAct": can_act,
         "actions": [],
     }
+    graph_started = time.perf_counter()
     result = incident_graph.invoke(initial)
+    duration_ms = round((time.perf_counter() - graph_started) * 1000, 1)
     run = {
         "runId": run_id,
         "h3Index": h3_index,
@@ -678,16 +791,21 @@ def run_workflow(
         "progress": result.get("progress"),
         "escalation": result.get("escalation"),
         "learning": result.get("learning"),
+        "approval": result.get("approval"),
+        "agents": AGENT_ROLES,
         "evidence": {
             "similarIncidents": result.get("similarIncidents"),
             "relevantSops": result.get("relevantSops"),
         },
         "trace": result.get("trace"),
         "completedAt": now_iso(),
+        "durationMs": duration_ms,
+        "agentCount": len(AGENT_ROLES),
         "trigger": trigger,
         "reason": reason,
-        "mode": "autonomous" if can_act else "advisory",
+        "mode": "advisory",
         "dryRun": not can_act,
+        "humanApprovalRequired": True,
         "actions": result.get("actions") or [],
     }
     db().agent_runs.insert_one({**json_safe(run), "createdAt": datetime.now(timezone.utc)})

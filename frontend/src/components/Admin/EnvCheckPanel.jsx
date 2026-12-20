@@ -56,7 +56,10 @@ export default function EnvCheckPanel() {
   }, [data]);
 
   const summary = data?.summary;
-  const requiredAllOk = Boolean(summary && summary.requiredOk === summary.requiredTotal);
+  const pythonReachable = data?.python?.reachable !== false;
+  const requiredAllOk = Boolean(
+    pythonReachable && summary && summary.complete !== false && summary.requiredOk === summary.requiredTotal
+  );
 
   if (error && !data) {
     return <ErrorState title="Environment check could not be loaded" description={error} onRetry={load} />;
@@ -90,7 +93,9 @@ export default function EnvCheckPanel() {
         <div className={styles.meta}>
           <ShieldCheck size={16} aria-hidden="true" />
           <span>
-            {requiredAllOk
+            {!pythonReachable
+              ? 'Python checks are unavailable. This result is incomplete.'
+              : requiredAllOk
               ? 'All required checks are True.'
               : 'Some required checks are False. Add the missing values in Render, then redeploy.'}
           </span>
@@ -110,7 +115,11 @@ export default function EnvCheckPanel() {
               {summary.requiredOk} / {summary.requiredTotal}
             </strong>
             <span className={styles.summaryNote}>
-              {requiredAllOk ? 'All required variables are ready' : 'Missing required variables'}
+              {!pythonReachable
+                ? 'Python checks not included'
+                : requiredAllOk
+                ? 'All required variables are ready'
+                : 'Missing required variables'}
             </span>
           </div>
           <div className={styles.summaryCard} data-ok={summary.optionalOk === summary.optionalTotal ? 'true' : 'false'}>
@@ -120,7 +129,7 @@ export default function EnvCheckPanel() {
             </strong>
             <span className={styles.summaryNote}>Provider and fallback settings</span>
           </div>
-          <div className={styles.summaryCard} data-ok={summary.ok === summary.total ? 'true' : 'false'}>
+          <div className={styles.summaryCard} data-ok={pythonReachable && summary.ok === summary.total ? 'true' : 'false'}>
             <span className={styles.summaryLabel}>All checks</span>
             <strong className={styles.summaryValue}>
               {summary.ok} / {summary.total}

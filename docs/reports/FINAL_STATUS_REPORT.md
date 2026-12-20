@@ -1,5 +1,9 @@
 # System Design Principles - Final Status Report
 
+> **Historical report (superseded).** Several claims below are out of date, such as
+> 100x throughput and "unlimited" scaling. See [PORTFOLIO_METRICS.md](./PORTFOLIO_METRICS.md)
+> for current verified results.
+
 **Date:** October 11, 2026  
 **Status:** All Non-AI Principles Complete ✅  
 **AI/ML Integration:** Deferred to after November 15

@@ -170,6 +170,17 @@ router.get(
   forward(async () => callService('/v1/forecast/status'))
 );
 
+router.get(
+  '/evaluation/status',
+  forward(async () => callService('/v1/evaluation/status'))
+);
+
+router.post(
+  '/evaluation/run',
+  authorize('admin'),
+  forward(async () => callService('/v1/evaluation/run', { method: 'POST' }))
+);
+
 router.post(
   '/forecast/train',
   authorize('admin'),

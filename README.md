@@ -34,6 +34,12 @@ What is running today, and where each piece lives. Anything a screen claims can 
 | Realtime | SSE + change streams | `/api/v1/stream/h3`, `/v1/realtime/status` | Gateway pushes cell updates to open consoles; the intelligence service follows the same collections through change streams and falls back to short polling on standalone MongoDB |
 | Collectors | Pollers + circuit breaker | `backend/src/services/pollers.js` | Weather, road speed, terrain, OSM and transit fetched on a schedule under a request budget; GTFS realtime stays opt-in |
 
+### Background job ownership
+
+The web service is safe to scale out. A MongoDB lease in `serviceleases` gives the background jobs to one instance only. The leased jobs are weather and GTFS pollers, the data pipeline, escalation checks, alert expiry, and forecast verification and training. Other instances serve HTTP and wait. If the owner stops renewing, another instance takes the lease after the TTL (90 seconds by default, set with `SCHEDULER_LEASE_TTL_MS`) and the old owner stops its timers. This prevents duplicate SMS, emails, provider calls and pipeline writes.
+
+`GET /health/live` checks only that the process is alive. `GET /health` and `/api/health` check MongoDB readiness and include the background job lease state, the pipeline state and the circuit breakers.
+
 ### Intelligence service surface
 
 | Endpoint | Returns |
@@ -51,7 +57,7 @@ What is running today, and where each piece lives. Anything a screen claims can 
 | `GET /v1/critical-hubs` | Cells whose risk can spread to neighbours |
 | `POST /v1/knowledge/rebuild`, `GET /v1/knowledge/stats` | Rebuild and inspect the retrieval corpus |
 
-Agent output is advisory and recorded in `agent_runs`; the playbook is project-authored, so retrieval answers carry `isOfficial: false`.
+The Python service runs a five-agent loop (Sentinel, Evidence, Planner, Approval, Operations) and records each run in `agent_runs`. The playbook is project-authored, so retrieval answers carry `isOfficial: false`. Field dispatch always requires human approval: for HIGH/CRITICAL events the Approval Agent emails the operator the plan and a one-time link. The operator approves from that link, then the Node backend sets the incident to `DISPATCHED`, assigns the crew and sends SMS and email to the crew. Agents never dispatch, send SMS or change incident status without that approval. The operator console decision flow still works in parallel.
 
 ### Navigation and content
 
@@ -74,7 +80,7 @@ The landing page copy lives in the `CAPABILITIES`, `PROCESS`, `SERVICES`, `ROLES
 **Intelligence microservice:**
 - Python 3.11 + FastAPI (`python-service/app/`), served on `127.0.0.1:8001` and proxied by the Node gateway
 - h3, NetworkX, NumPy and PyMongo
-- LangGraph multi-agent workflow (eight nodes, advisory output recorded in `agent_runs`)
+- LangGraph five-agent loop (Sentinel, Evidence, Planner, Approval, Operations) recorded in `agent_runs`; the Approval Agent emails the operator a one-time link that dispatches and changes status only after human approval
 - Hybrid retrieval: embeddings stored in MongoDB and scored with cosine similarity in the process, blended with spatial and temporal filters
 - Cloudflare Workers AI embeddings (`@cf/baai/bge-small-en-v1.5`) and briefs (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`)
 - Deterministic local hashed vectors and template briefs as the no-account fallback
@@ -349,6 +355,14 @@ In `frontend/`:
 - `npm run build` - Production bundle
 - `npm test` / `npm run test:watch` - Vitest suites
 - `npm run lint` - stylelint plus the design-token and colour check (`scripts/check-style.cjs`)
+
+In `python-service/` (use `.venv/Scripts/python.exe` on Windows):
+
+- `python -m unittest discover -s tests -t .` - Python tests, including the offline evaluation checks
+- `python -c "from app.evaluation import run_evaluation; import json; print(json.dumps(run_evaluation(), indent=2))"` - Run the deterministic AI evaluation suite
+
+CI runs backend, Python and frontend checks from `.github/workflows/ci.yml`.
+Verified metrics and demo steps are in `docs/reports/PORTFOLIO_METRICS.md`.
 
 ## 📡 API Endpoints
 

@@ -201,19 +201,34 @@ async function pollTransit() {
   }
 }
 
+let weatherTimer = null;
+let transitTimer = null;
+
 export function startTelemetryPollers() {
+  if (weatherTimer || transitTimer) return;
   const weatherInterval = Number(process.env.WEATHER_POLL_INTERVAL_MS || 60000);
   const transitInterval = Number(process.env.TRANSIT_POLL_INTERVAL_MS || 10000);
 
   if ((process.env.OPENWEATHER_API_KEY || process.env.OPENWEATHERMAP_API_KEY) && process.env.OPENWEATHER_POINTS) {
     pollWeather();
-    setInterval(pollWeather, weatherInterval);
+    weatherTimer = setInterval(pollWeather, weatherInterval);
     console.log(`[poller] OpenWeather active for ${parseWeatherPoints().length} points (interval: ${weatherInterval / 1000}s).`);
   }
 
   if (process.env.GTFS_RT_URL) {
     pollTransit();
-    setInterval(pollTransit, transitInterval);
+    transitTimer = setInterval(pollTransit, transitInterval);
     console.log(`[poller] GTFS-RT active: ${process.env.GTFS_RT_URL} (interval: ${transitInterval / 1000}s).`);
+  }
+}
+
+export function stopTelemetryPollers() {
+  if (weatherTimer) {
+    clearInterval(weatherTimer);
+    weatherTimer = null;
+  }
+  if (transitTimer) {
+    clearInterval(transitTimer);
+    transitTimer = null;
   }
 }

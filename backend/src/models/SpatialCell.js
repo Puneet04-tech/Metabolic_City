@@ -155,15 +155,22 @@ spatialCellSchema.index({ riskLevel: 1, lastUpdated: -1 });
 // PRINCIPLE: Spatial Intelligence - Geospatial Indexing (2dsphere)
 spatialCellSchema.index({ location: '2dsphere' });
 
-// Pre-save hook to automatically populate location from lat/lon
-spatialCellSchema.pre('save', function(next) {
-  if (this.isModified('latitude') || this.isModified('longitude')) {
+// Populate the GeoJSON location before validation. The old pre('save') hook
+// called next(), which Mongoose 9 no longer passes, so SpatialCell.create()
+// threw "next is not a function" and validation rejected the missing location.
+spatialCellSchema.pre('validate', function() {
+  if (
+    this.isModified('latitude') ||
+    this.isModified('longitude') ||
+    !this.location ||
+    !Array.isArray(this.location.coordinates) ||
+    this.location.coordinates.length !== 2
+  ) {
     this.location = {
       type: 'Point',
       coordinates: [this.longitude, this.latitude], // GeoJSON uses [lon, lat]
     };
   }
-  next();
 });
 
 export const SpatialCell = mongoose.models.SpatialCell || mongoose.model('SpatialCell', spatialCellSchema);

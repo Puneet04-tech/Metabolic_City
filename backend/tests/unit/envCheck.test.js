@@ -104,5 +104,19 @@ describe('Environment check', () => {
     expect(result.python.reachable).toBe(false);
     expect(result.python.error).toContain('404');
     expect(result.checks.every((item) => item.service === 'node')).toBe(true);
+    expect(result.summary.complete).toBe(false);
+  });
+
+  it('marks the combined result complete only when both services answer and required checks pass', async () => {
+    process.env.INTELLIGENCE_SERVICE_URL = 'https://python.example.test';
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ checks: [] }),
+    });
+
+    const result = await getEnvCheck();
+    expect(result.summary.complete).toBe(
+      result.summary.requiredOk === result.summary.requiredTotal
+    );
   });
 });

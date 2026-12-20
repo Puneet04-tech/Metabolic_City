@@ -25,9 +25,11 @@ browser never calls this process directly.
   incident retrieval documents current as the Node pipeline writes. Standalone
   MongoDB automatically falls back to short polling, and the sync mode is
   exposed at `/v1/realtime/status`.
-- **LangGraph multi-agent workflow**: detection, risk assessment, context
-  retrieval, resource allocation, communication, execution, escalation and
-  learning nodes. Runs are advisory only and recorded in `agent_runs`.
+- **LangGraph five-agent loop**: Sentinel (detect and score risk), Evidence
+  (retrieve similar incidents and playbooks), Planner (resources, crews and
+  dispatch message), Approval (email the operator a one-time link) and
+  Operations (status tracking, escalation advice and learning). Every run is
+  recorded in `agent_runs`. Agents never dispatch on their own.
 - **Alert-driven operational risk**: the agents read the alert lifecycle
   (`OPEN`/`ACKNOWLEDGED`, seen inside `ALERT_EXPIRY_MINUTES`, the Node alert
   monitor's own 30-minute window) instead of the stored cell `alertScore`,
@@ -35,14 +37,22 @@ browser never calls this process directly.
   9/10 road closure is CRITICAL even when the weighted composite is 1.5; a
   cell whose 9/10 alert has been resolved or expired is reported as
   `staleAlerts` and does not open a run.
-- **Autonomous execution**: those agents run on their own. A background
-  scheduler fires on urgent cells (effective risk at or above
-  `INTELLIGENCE_AUTONOMY_URGENT_RISK`) and sweeps the highest-risk cells on a
-  rotating cursor, with a per-cell cooldown, a per-cycle cap and an hourly
-  budget. A freshness gate skips any cell whose newest observation is older
-  than the evidence window; `/health` reports the gate and skipped counts, and
-  `/v1/overview` reports `operationalSignal` with the reason the agents are on
-  standby. Every run is stamped `trigger: autonomous` plus the reason.
+- **Email approval loop**: for HIGH/CRITICAL events the Approval Agent calls
+  the Node backend (`approval-request`), which emails the operator the plan
+  (message, resources, crew, status change) and a one-time link. The operator
+  opens the link and clicks approve; the backend then sets the incident to
+  `DISPATCHED`, assigns the crew and sends SMS and email to the crew. No site
+  visit and no console login are needed. The link is hashed in the database
+  and expires after `EMAIL_APPROVAL_TTL_MINUTES` (default 60).
+- **Background loop**: a background scheduler fires on urgent cells
+  (effective risk at or above `INTELLIGENCE_AUTONOMY_URGENT_RISK`) and sweeps
+  the highest-risk cells on a rotating cursor, with a per-cell cooldown, a
+  per-cycle cap and an hourly budget. Agents never dispatch crews, send SMS or
+  change incident status without email approval. A freshness gate skips
+  any cell whose newest observation is older than the evidence window;
+  `/health` reports the gate and skipped counts, and `/v1/overview` reports
+  `operationalSignal` with the reason the agents are on standby. Every run is
+  stamped `trigger: autonomous` plus the reason.
 
 The playbook documents are templates authored for this project, not official
 municipal SOPs. Every retrieval response carries `isOfficial: false`.
@@ -129,9 +139,12 @@ INTELLIGENCE_BRIEF_PROVIDER=cloudflare
 - The RAG default without credentials is lexical hashed vectors, not a
   transformer. Set `INTELLIGENCE_EMBEDDING_PROVIDER=cloudflare` with a valid
   account ID and token to use hosted Workers AI embeddings.
-- The agent workflow reads live MongoDB state and produces recommendations. It
-  does not dispatch crews, send SMS, or change incident status; `dryRun: true`
-  means advisory execution, not a simulated data source.
+- The agent loop reads live MongoDB state and produces recommendations. It
+  never dispatches crews, sends SMS, or changes incident status on its own. The
+  PRD requires operator approval before field dispatch, so every run has
+  `dryRun: true` and `humanApprovalRequired: true`. Dispatch and status change
+  happen only after the operator approves from the email link.
+  `INTELLIGENCE_AGENT_ACTIONS` is ignored.
 - Change streams require a replica set or sharded cluster. A standalone mongod
   uses the polling fallback, so the service still works but with a short delay.
 - The learning node stores outcome samples in cell memory. Prediction-model

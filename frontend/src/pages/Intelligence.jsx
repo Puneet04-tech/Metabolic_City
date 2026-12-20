@@ -234,13 +234,8 @@ export default function Intelligence() {
     try {
       const result = await apiRequest(`/v1/intelligence/cells/${selectedH3}/agents`, { method: 'POST', body: {} });
       setRun(result);
-      const acted = Array.isArray(result.actions) ? result.actions.length : 0;
       setNotice(
-        result.mode === 'autonomous'
-          ? acted
-            ? `Autonomous agent run completed and committed ${acted} backend action${acted === 1 ? '' : 's'}.`
-            : 'Autonomous agent run completed. No backend action was needed for this cell.'
-          : 'Advisory agent workflow completed. No crew, SMS or incident status was changed.'
+        'Five-agent loop finished. For HIGH or CRITICAL events the plan is emailed to the operator. Nothing is dispatched until the operator approves from that email link.'
       );
     } catch (requestError) {
       setError(requestError.message);
@@ -668,9 +663,9 @@ export default function Intelligence() {
                   </div>
                   <h2 className={styles.agentTitle}>Incident resolution agents</h2>
                   <p className={styles.sectionNote}>
-                    Detect → assess → retrieve → allocate → communicate → execute → escalate → learn.
-                    This button is a dry run: it reads live state, writes an evidence sample, and leaves
-                    dispatch to an operator. Background autonomous runs commit dispatch when agent actions are enabled.
+                    Five agents run the loop: Sentinel → Evidence → Planner → Approval → Operations.
+                    The Approval Agent emails the plan to the operator for HIGH or CRITICAL events.
+                    Dispatch and status change run only after the operator approves from the email link.
                   </p>
                 </div>
                 <Button variant="primary" onClick={runAgents} loading={running}>
@@ -723,7 +718,15 @@ export default function Intelligence() {
                         <dd>{run.estimatedResolutionMinutes} min</dd>
                       </div>
                       <div>
-                        <dt>Advisory escalation</dt>
+                        <dt>Email approval</dt>
+                        <dd>
+                          {run.approval?.status === 'email-sent'
+                            ? `Sent · ${run.approval.operators || 1} operator(s)`
+                            : run.approval?.status || 'Not requested'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Escalation advice</dt>
                         <dd>{run.escalation?.recommended ? 'Recommended' : 'Not needed'}</dd>
                       </div>
                     </dl>

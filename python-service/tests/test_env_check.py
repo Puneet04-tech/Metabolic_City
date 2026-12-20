@@ -59,6 +59,17 @@ class EnvCheckTest(unittest.TestCase):
             result["summary"]["requiredOk"], result["summary"]["requiredTotal"]
         )
 
+    def test_accepts_the_legacy_autonomy_age_alias(self) -> None:
+        result = env_check({"INTELLIGENCE_AUTONOMY_MAX_DATA_AGE_MINUTES": "240"})
+        check = next(
+            item
+            for item in result["checks"]
+            if item["key"] == "INTELLIGENCE_EVIDENCE_MAX_AGE_MINUTES"
+        )
+        self.assertEqual(check["source"], "set")
+        self.assertTrue(check["ok"])
+        self.assertIn("INTELLIGENCE_AUTONOMY_MAX_DATA_AGE_MINUTES", check["aliases"])
+
     def test_all_required_checks_pass_with_production_values(self) -> None:
         result = env_check(
             {

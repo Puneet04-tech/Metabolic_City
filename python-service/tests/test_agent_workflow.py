@@ -204,6 +204,115 @@ class EscalationTest(unittest.TestCase):
         self.assertFalse(result["recommended"])
 
 
+class HumanApprovalPolicyTest(unittest.TestCase):
+    def test_agents_never_act_even_when_a_caller_asks(self) -> None:
+        self.assertFalse(agents._can_act(_state(canAct=True)))
+
+    def test_a_high_severity_execution_stays_advisory(self) -> None:
+        result = agents.execution(
+            _state(
+                canAct=True,
+                severity="CRITICAL",
+                incident={
+                    "_id": "incident-approved",
+                    "status": "APPROVED",
+                    "detectedAt": datetime.now(timezone.utc).replace(tzinfo=None),
+                },
+                assignedCrews=[{"id": "crew-1"}],
+            )
+        )
+        self.assertEqual(result["actions"], [])
+        self.assertIn("operator approval", result["progress"]["note"].lower())
+
+    def test_escalation_is_only_a_recommendation(self) -> None:
+        result = agents.escalation(
+            _state(
+                canAct=True,
+                severity="CRITICAL",
+                progress={"resolved": False, "elapsedMinutes": 120},
+            )
+        )
+        self.assertTrue(result["escalation"]["recommended"])
+        self.assertFalse(result["escalation"]["executed"])
+        self.assertEqual(result["actions"], [])
+
+
+class ApprovalAgentTest(unittest.TestCase):
+    def approval_state(self, **overrides) -> dict:
+        state = _state(
+            runId="run-1",
+            severity="HIGH",
+            category="flood",
+            dispatchMessage="[METABOLIC CITY HIGH] Send the pump truck.",
+            recommendedResources=["Municipal Dewatering Pump Truck"],
+            riskAssessment={"effectiveRisk": 7.5},
+            assignedCrews=[{"id": "crew-1"}],
+            incident=None,
+            notifications=[],
+        )
+        state.update(overrides)
+        return state
+
+    def test_five_agents_run_the_whole_loop(self) -> None:
+        self.assertEqual(len(agents.AGENT_ROLES), 5)
+        self.assertEqual(
+            [role["id"] for role in agents.AGENT_ROLES],
+            ["sentinel", "evidence", "planner", "approval", "operations"],
+        )
+
+    def test_high_severity_emails_the_operator_and_never_dispatches(self) -> None:
+        with unittest.mock.patch.object(agents.settings, "action_key", "test-key"), \
+             unittest.mock.patch.object(agents.settings, "email_approval_enabled", True), \
+             unittest.mock.patch.object(agents.settings, "email_approval_min_severity", "HIGH"), \
+             unittest.mock.patch.object(
+                 agents,
+                 "request_approval",
+                 return_value={
+                     "emailed": True,
+                     "approvalId": "approval-1",
+                     "incidentId": "incident-1",
+                     "operators": 1,
+                     "expiresAt": "2026-01-01T13:00:00Z",
+                 },
+             ) as request:
+            result = agents.approval_agent(self.approval_state())
+        self.assertEqual(result["approval"]["status"], "email-sent")
+        self.assertEqual(result["approval"]["incidentId"], "incident-1")
+        self.assertEqual(result["actions"], [])
+        request.assert_called_once()
+        note = next(
+            item for item in result["notifications"] if item["channel"] == "operator-email"
+        )
+        self.assertEqual(note["status"], "sent")
+        self.assertIn("Nothing is dispatched", result["approval"]["note"])
+
+    def test_low_severity_does_not_ask_for_approval(self) -> None:
+        with unittest.mock.patch.object(agents, "request_approval") as request:
+            result = agents.approval_agent(self.approval_state(severity="LOW"))
+        self.assertEqual(result["approval"]["status"], "not-required")
+        request.assert_not_called()
+
+    def test_an_incident_already_dispatched_does_not_email_again(self) -> None:
+        with unittest.mock.patch.object(agents, "request_approval") as request:
+            result = agents.approval_agent(
+                self.approval_state(incident={"_id": "i1", "status": "DISPATCHED"})
+            )
+        self.assertEqual(result["approval"]["status"], "not-required")
+        self.assertIn("already DISPATCHED", result["approval"]["reason"])
+        request.assert_not_called()
+
+    def test_a_backend_error_keeps_the_run_safe(self) -> None:
+        with unittest.mock.patch.object(agents.settings, "action_key", "test-key"), \
+             unittest.mock.patch.object(agents.settings, "email_approval_enabled", True), \
+             unittest.mock.patch.object(agents.settings, "email_approval_min_severity", "HIGH"), \
+             unittest.mock.patch.object(
+                 agents, "request_approval", side_effect=RuntimeError("backend down")
+             ):
+            result = agents.approval_agent(self.approval_state())
+        self.assertEqual(result["approval"]["status"], "failed")
+        self.assertEqual(result["actions"], [])
+
+
 class ExecutionTest(unittest.TestCase):
     def test_a_fresh_dry_run_has_no_deviation(self) -> None:
         result = agents.execution(

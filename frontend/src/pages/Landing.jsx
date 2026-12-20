@@ -43,7 +43,7 @@ const CAPABILITIES = [
   {
     icon: BrainCircuit,
     title: 'Grounded intelligence',
-    body: 'A Python service adds cell memory, street / neighbourhood / city rollups, a neighbour graph with critical hubs, retrieval over past incidents and the playbook, and an eight-node workflow whose recommendations stay advisory.',
+    body: 'A Python service adds cell memory, street / neighbourhood / city rollups, a neighbour graph with critical hubs, retrieval over past incidents and the playbook, and a five-agent loop that emails the plan to the operator for one-click approval before any dispatch.',
   },
 ];
 

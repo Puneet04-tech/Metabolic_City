@@ -28,11 +28,19 @@ services:
         sync: false
       - key: CLOUDFLARE_API_TOKEN
         sync: false
-      # Lets autonomous agent runs commit real backend actions (dispatch, SMS,
-      # escalation). INTELLIGENCE_ACTION_KEY must match the backend service's.
+      # Agents are advisory only. Field dispatch needs operator approval, so
+      # this switch stays false by policy. INTELLIGENCE_ACTION_KEY still signs
+      # service calls to the Node backend.
       - key: INTELLIGENCE_AGENT_ACTIONS
-        value: "true"
+        value: "false"
       - key: INTELLIGENCE_AGENT_MIN_SEVERITY
+        value: HIGH
+      # The Approval Agent emails the plan to the operator. The operator
+      # approves from the one-time link in that email; only then does Node
+      # dispatch the crew and change status.
+      - key: INTELLIGENCE_EMAIL_APPROVAL_ENABLED
+        value: "true"
+      - key: INTELLIGENCE_EMAIL_APPROVAL_MIN_SEVERITY
         value: HIGH
       - key: INTELLIGENCE_BACKEND_URL
         sync: false
@@ -132,7 +140,9 @@ services:
         value: 0.08
       - key: OSM_NETWORK_REFRESH_DAYS
         value: 30
-      # 4-hour pipeline: cells stay fresh (<24h window) while API calls drop ~6x
+      # Real-time telemetry ingest recalculates and broadcasts at once, within
+      # the 3-minute PRD target. The scheduled spatial refresh runs every 4
+      # hours to stay inside the free Open-Meteo and TomTom monthly budgets.
       - key: PIPELINE_CYCLE_MINUTES
         value: 240
       - key: PIPELINE_ENABLED
@@ -169,6 +179,9 @@ services:
         sync: false
       - key: EMAIL_FROM_NAME
         value: Metabolic City
+      # Minutes the operator's one-time approval link stays valid.
+      - key: EMAIL_APPROVAL_TTL_MINUTES
+        value: 60
       # No staff role self-registers without this code (operators,
       # administrators and field crews).
       - key: SIGNUP_STAFF_CODE

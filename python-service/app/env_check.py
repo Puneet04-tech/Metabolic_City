@@ -100,7 +100,7 @@ def build_python_env_checks(env: Mapping[str, str] | None = None) -> list[Check]
     add("CLOUDFLARE_CHAT_MODEL", core, default="@cf/meta/llama-3.3-70b-instruct-fp8-fast")
 
     agents = "Agent actions"
-    add("INTELLIGENCE_AGENT_ACTIONS", agents, default="false", hint="true arms autonomous backend actions.")
+    add("INTELLIGENCE_AGENT_ACTIONS", agents, default="false", hint="Advisory only; ignored because operator approval is required.")
     add("INTELLIGENCE_AGENT_MIN_SEVERITY", agents, default="HIGH")
     add(
         "INTELLIGENCE_BACKEND_URL",
@@ -121,13 +121,20 @@ def build_python_env_checks(env: Mapping[str, str] | None = None) -> list[Check]
     add("INTELLIGENCE_REALTIME_POLL_SECONDS", runtime, default="5")
     add("INTELLIGENCE_REALTIME_RECONCILE_SECONDS", runtime, default="300")
     add("INTELLIGENCE_KNOWLEDGE_REBUILD_ON_START", runtime, default="true")
+    add("INTELLIGENCE_EMAIL_APPROVAL_ENABLED", runtime, default="true", hint="Email the plan to the operator for one-click approval.")
+    add("INTELLIGENCE_EMAIL_APPROVAL_MIN_SEVERITY", runtime, default="HIGH")
     add("INTELLIGENCE_AUTONOMY_ENABLED", runtime, default="true")
     add("INTELLIGENCE_AUTONOMY_INTERVAL_SECONDS", runtime, default="120")
     add("INTELLIGENCE_AUTONOMY_COOLDOWN_MINUTES", runtime, default="20")
     add("INTELLIGENCE_AUTONOMY_URGENT_RISK", runtime, default="5")
     add("INTELLIGENCE_AUTONOMY_SWEEP_MINUTES", runtime, default="15")
     add("INTELLIGENCE_AUTONOMY_SWEEP_POOL", runtime, default="25")
-    add("INTELLIGENCE_EVIDENCE_MAX_AGE_MINUTES", runtime, default="180")
+    add(
+        "INTELLIGENCE_EVIDENCE_MAX_AGE_MINUTES",
+        runtime,
+        aliases=["INTELLIGENCE_AUTONOMY_MAX_DATA_AGE_MINUTES"],
+        default="180",
+    )
     add("INTELLIGENCE_AUTONOMY_MAX_PER_CYCLE", runtime, default="2")
     add("INTELLIGENCE_AUTONOMY_MAX_PER_HOUR", runtime, default="10")
     add("INTELLIGENCE_AUTONOMY_SCAN_LIMIT", runtime, default="3000")

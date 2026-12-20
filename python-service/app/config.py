@@ -89,17 +89,25 @@ class Settings:
             "CLOUDFLARE_CHAT_MODEL", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
         ).strip()
 
-        # Autonomous actions: the agents can ask the Node backend to create
-        # incidents, dispatch crews, send SMS and escalate. Disabled by
-        # default; enable explicitly with INTELLIGENCE_AGENT_ACTIONS=true and
-        # a shared INTELLIGENCE_ACTION_KEY that must match the backend's.
+        # Human approval policy: agents are advisory only. The PRD requires
+        # operator approval before any field dispatch, SMS or incident status
+        # change. The old INTELLIGENCE_AGENT_ACTIONS switch is recorded for
+        # diagnostics but never enables automatic actions.
         self.backend_api_url = os.getenv(
             "INTELLIGENCE_BACKEND_URL", "http://127.0.0.1:5000"
         ).rstrip("/")
         self.action_key = os.getenv("INTELLIGENCE_ACTION_KEY", "").strip()
-        self.agent_actions_enabled = _env_bool("INTELLIGENCE_AGENT_ACTIONS", False)
+        self.agent_actions_requested = _env_bool("INTELLIGENCE_AGENT_ACTIONS", False)
+        self.agent_actions_enabled = False
         self.agent_min_severity = (
             os.getenv("INTELLIGENCE_AGENT_MIN_SEVERITY", "HIGH").strip().upper()
+        )
+        # Email approval: the Approval Agent sends the plan to the operator by
+        # email. The operator approves from the email link. Only then does the
+        # Node backend dispatch, change status and notify the crew.
+        self.email_approval_enabled = _env_bool("INTELLIGENCE_EMAIL_APPROVAL_ENABLED", True)
+        self.email_approval_min_severity = (
+            os.getenv("INTELLIGENCE_EMAIL_APPROVAL_MIN_SEVERITY", "HIGH").strip().upper()
         )
         self.backend_is_local = urlsplit(self.backend_api_url).hostname in {
             "127.0.0.1",
@@ -172,6 +180,14 @@ class Settings:
         return "remote"
 
     @property
+    def email_approval_severities(self) -> list[str]:
+        """Severities that send an email approval request to the operator."""
+        ladder = ["LOW", "MODERATE", "HIGH", "CRITICAL"]
+        if self.email_approval_min_severity in ladder:
+            return ladder[ladder.index(self.email_approval_min_severity):]
+        return ["HIGH", "CRITICAL"]
+
+    @property
     def action_severities(self) -> list[str]:
         """Severities allowed to commit real backend actions."""
         ladder = ["LOW", "MODERATE", "HIGH", "CRITICAL"]
@@ -186,48 +202,40 @@ class Settings:
         return f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else self.backend_api_url
 
     def agent_actions_status(self) -> dict:
-        """Why the agents can or cannot act, without ever printing the key.
-
-        Advisory mode is silent otherwise: an autonomous run records an empty
-        ``actions`` list and looks like a design choice. This names the exact
-        missing variable so a deploy can be checked from /health alone.
-        """
-        missing: list[str] = []
+        """Report the advisory-only policy without ever printing the key."""
         problems: list[str] = []
-        if not self.agent_actions_enabled:
-            missing.append("INTELLIGENCE_AGENT_ACTIONS=true")
-        if not self.action_key:
-            missing.append("INTELLIGENCE_ACTION_KEY")
+        if self.agent_actions_requested:
+            problems.append(
+                "INTELLIGENCE_AGENT_ACTIONS is ignored: field dispatch requires operator approval."
+            )
         if self.is_production and self.backend_is_local:
-            missing.append("INTELLIGENCE_BACKEND_URL")
             problems.append(
                 "INTELLIGENCE_BACKEND_URL points at localhost, which the deployed "
                 "service cannot reach. Set it to the backend's public URL."
             )
-        armed = not missing
-        if armed:
-            detail = (
-                f"Agents may dispatch, escalate and send SMS for "
-                f"{'/'.join(self.action_severities)} runs through {self.backend_origin}."
-            )
-        else:
-            detail = (
-                "Agents run in advisory mode: dispatches are described but never "
-                "committed, so agent_runs.actions stays empty. Missing: "
-                + ", ".join(missing)
-                + "."
-            )
         return {
-            "armed": armed,
-            "configured": self.agent_actions_enabled,
-            "mode": "autonomous" if armed else "advisory",
+            "armed": False,
+            "configured": False,
+            "requested": self.agent_actions_requested,
+            "mode": "advisory",
             "minSeverity": self.agent_min_severity,
             "severities": self.action_severities,
             "backend": self.backend_origin,
             "actionKeyConfigured": bool(self.action_key),
-            "missing": missing,
+            "missing": [],
             "problems": problems,
-            "detail": detail,
+            "emailApproval": {
+                "enabled": self.email_approval_enabled,
+                "minSeverity": self.email_approval_min_severity,
+                "severities": self.email_approval_severities,
+                "channel": "email",
+                "oneTimeLink": True,
+            },
+            "detail": (
+                "Five agents run the loop and send the plan to the operator by "
+                "email. Field dispatch, SMS and incident status changes run only "
+                "after the operator approves from the email link."
+            ),
         }
 
     @property

@@ -206,6 +206,42 @@ describe('EnvCheckPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Check environment/ }));
     await waitFor(() => expect(apiRequest).toHaveBeenCalledTimes(2));
   });
+
+  it('does not show a green all-clear when Python checks are unavailable', async () => {
+    apiRequest.mockResolvedValue({
+      generatedAt: '2026-12-19T10:00:00.000Z',
+      python: { reachable: false, error: 'Python service could not be reached.' },
+      summary: {
+        total: 1,
+        ok: 1,
+        requiredTotal: 1,
+        requiredOk: 1,
+        optionalTotal: 0,
+        optionalOk: 0,
+        complete: false,
+      },
+      checks: [
+        {
+          service: 'node',
+          key: 'JWT_SECRET',
+          aliases: [],
+          group: 'Core & URLs',
+          required: true,
+          ok: true,
+          source: 'set',
+          hint: 'Session signing key.',
+        },
+      ],
+    });
+
+    renderAt(<EnvCheckPanel />);
+
+    await waitFor(() =>
+      expect(screen.getByText('Python checks are unavailable. This result is incomplete.')).toBeTruthy()
+    );
+    expect(screen.getByText('Python checks not included')).toBeTruthy();
+    expect(screen.queryByText('All required checks are True.')).toBeNull();
+  });
 });
 
 describe('StatusDot', () => {

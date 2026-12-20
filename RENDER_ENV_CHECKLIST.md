@@ -46,6 +46,41 @@ These values do not come from a website. Create or copy them yourself.
 
 Values that are already in local `backend/.env` or `python-service/.env` can be copied straight into Render Dashboard. Do not commit the files.
 
+## 2.1 Email approval loop: exact values to set
+
+This is the minimum set for the 5-agent loop and operator email approval.
+
+### On the Node service (`metabolic-city-api`)
+
+| Variable | Value to set | Notes |
+| --- | --- | --- |
+| `EMAIL_PROVIDER` | `brevo` | Or `resend`. `render.yaml` already sets `brevo`. |
+| `EMAIL_API_KEY` | Your provider API key | Secret. Required to send real mail. |
+| `EMAIL_FROM` | Your verified sender email | Example `alerts@your-domain.com`. Required. |
+| `EMAIL_FROM_NAME` | `Metabolic City` | Already set in `render.yaml`. |
+| `EMAIL_APPROVAL_TTL_MINUTES` | `60` | Already set in `render.yaml`. Minutes the link stays valid. |
+| `EMAIL_APPROVAL_BASE_URL` | Leave unset | Optional. Defaults to the Node public URL (`RENDER_EXTERNAL_URL` or `FRONTEND_URL`). Set it only if approval links must use another public URL. |
+| `INTELLIGENCE_ACTION_KEY` | Same secret as Python | Already covered in section 2. |
+
+If `EMAIL_API_KEY` or `EMAIL_FROM` is missing in production, no approval email is sent and no incident is dispatched.
+
+### On the Python service (`metabolic-city-intelligence`)
+
+| Variable | Value to set | Notes |
+| --- | --- | --- |
+| `INTELLIGENCE_ACTION_KEY` | Same secret as Node | Required. Use the same value on both services. |
+| `INTELLIGENCE_BACKEND_URL` | `https://metabolic-city.onrender.com` | Required. Must not be localhost. |
+| `INTELLIGENCE_EMAIL_APPROVAL_ENABLED` | `true` | Already set in `render.yaml`. |
+| `INTELLIGENCE_EMAIL_APPROVAL_MIN_SEVERITY` | `HIGH` | Already set in `render.yaml`. |
+| `INTELLIGENCE_AGENT_ACTIONS` | `false` | Keep false. Agents wait for the operator email approval. |
+
+### What happens after you set these
+
+1. The Python loop runs every `INTELLIGENCE_AUTONOMY_INTERVAL_SECONDS` (default `120`).
+2. For a HIGH or CRITICAL cell, the Approval Agent calls Node and Node emails the operator the plan with a one-time link.
+3. The operator opens the link, clicks **Approve and dispatch**, and Node sets the incident to `DISPATCHED`, assigns the crew, and sends SMS and email to the crew.
+4. The operator needs no login and no site visit.
+
 ## 3. Node service: `metabolic-city-api`
 
 ### Core and URLs
@@ -87,6 +122,8 @@ Values that are already in local `backend/.env` or `python-service/.env` can be 
 | `RESEND_API_KEY` | Resend dashboard -> API Keys. | Alternative to `EMAIL_API_KEY` for Resend. |
 | `EMAIL_FROM` | Brevo -> Senders & Domains -> add and verify sender; Resend -> Domains -> verify domain/sender. | Verified sender email address. |
 | `EMAIL_FROM_NAME` | Fixed config | `Metabolic City` |
+| `EMAIL_APPROVAL_TTL_MINUTES` | Fixed config | `60`. Minutes the operator's one-time approval link stays valid. |
+| `EMAIL_APPROVAL_BASE_URL` | Optional | Base URL for approval links. Default is the Node public URL. |
 
 ### Weather, traffic, terrain, transit and pipeline
 
@@ -191,8 +228,10 @@ Values that are already in local `backend/.env` or `python-service/.env` can be 
 
 | Variable | Where to get it | Value on Render |
 | --- | --- | --- |
-| `INTELLIGENCE_AGENT_ACTIONS` | Fixed config | `true` to allow autonomous backend actions; `false` stays advisory. |
+| `INTELLIGENCE_AGENT_ACTIONS` | Fixed config | `false`. Agents never dispatch on their own; dispatch waits for email approval. |
 | `INTELLIGENCE_AGENT_MIN_SEVERITY` | Fixed config | `HIGH` |
+| `INTELLIGENCE_EMAIL_APPROVAL_ENABLED` | Fixed config | `true`. Approval Agent emails the operator a one-time link. |
+| `INTELLIGENCE_EMAIL_APPROVAL_MIN_SEVERITY` | Fixed config | `HIGH` |
 | `INTELLIGENCE_BACKEND_URL` | Your live Node service URL | `https://metabolic-city.onrender.com` |
 | `INTELLIGENCE_ACTION_KEY` | Self-generated secret (section 2) | Must be **same value** as Node service. |
 | `INTELLIGENCE_ACTION_TIMEOUT_MS` | Fixed config | `10000` |
@@ -256,4 +295,7 @@ Copy the needed values from these files into Render Dashboard -> Environment. Ne
    - Sign-up shows the staff registration code field and accepts `SIGNUP_STAFF_CODE`.
    - Forecast panel shows validation and test MAE fields.
    - Admin can trigger `POST /api/v1/system/forecast-train`.
+   - Python `/health` shows `agents.count: 5` and `agentActions.emailApproval.enabled: true`.
+   - Node `/api/v1/system/env-check` (admin) shows green for `EMAIL_PROVIDER`, `EMAIL_API_KEY`, `EMAIL_FROM`, `EMAIL_APPROVAL_TTL_MINUTES`, `INTELLIGENCE_EMAIL_APPROVAL_ENABLED` and `INTELLIGENCE_EMAIL_APPROVAL_MIN_SEVERITY`.
+   - A HIGH/CRITICAL cell sends an operator email with an approval link. Clicking **Approve and dispatch** changes the incident status to `DISPATCHED`.
 5. If the panel is still old, hard refresh or use a private window to clear cached assets.

@@ -13,14 +13,17 @@ import authRoutes from './routes/auth.js';
 import telemetryRoutes from './routes/telemetry.js';
 import streamRoutes from './routes/stream.js';
 import spatialCellRoutes from './routes/spatialCells.js';
-import { startTelemetryPollers } from './services/pollers.js';
 import incidentRoutes from './routes/incidents.js';
 import fieldRoutes from './routes/field.js';
 import adminRoutes from './routes/admin.js';
-import { startEscalationMonitor, stopEscalationMonitor } from './services/escalation.js';
 import analyticsRoutes from './routes/analytics.js';
 import { connectDB } from './config/db.js';
-import { startScheduledPipeline, stopScheduledPipeline, getPipelineStatus } from './services/dataPipeline.js';
+import { getPipelineStatus } from './services/dataPipeline.js';
+import {
+  startBackgroundScheduler,
+  stopBackgroundScheduler,
+  getSchedulerStatus,
+} from './services/backgroundScheduler.js';
 import { auditLogMiddleware } from './middleware/auditLog.js';
 import { idempotencyMiddleware } from './middleware/idempotency.js';
 import { getCircuitStatus } from './middleware/circuitBreaker.js';
@@ -30,10 +33,10 @@ import { initializeStreamServer, closeStreamServer } from './services/streamMana
 import qrRoutes from './routes/qr.js';
 import alertRoutes from './routes/alerts.js';
 import systemRoutes from './routes/system.js';
-import { startAlertMonitor, stopAlertMonitor } from './services/alertService.js';
-import { startForecastVerifier, stopForecastVerifier } from './services/forecastAudit.js';
 import intelligenceRoutes from './routes/intelligence.js';
 import internalRoutes from './routes/internal.js';
+import approvalRoutes from './routes/approval.js';
+import { redactApprovalUrl } from './services/emailApproval.js';
 import { allowedOrigins, isAllowedOrigin, sameHost } from './config/origins.js';
 import { rejectUnsafeQuery, stripUnsafeBodyKeys } from './middleware/security.js';
 
@@ -142,6 +145,8 @@ if (isProd) {
 }
 
 app.use(express.json({ limit: '100kb' }));
+// The email approval page posts a simple HTML form.
+app.use(express.urlencoded({ extended: false, limit: '10kb' }));
 
 // PRINCIPLE: Security - Defense in Depth (Layer 2.5: Injection Hardening)
 // Reject Mongo operator-shaped query strings and strip operator/prototype keys
@@ -149,6 +154,8 @@ app.use(express.json({ limit: '100kb' }));
 app.use(rejectUnsafeQuery);
 app.use(stripUnsafeBodyKeys);
 
+// Mask the one-time approval token before morgan writes the request URL.
+morgan.token('url', (req) => redactApprovalUrl(req.originalUrl || req.url));
 app.use(morgan(isProd ? 'combined' : 'dev'));
 
 // PRINCIPLE: Security - Defense in Depth (Layer 3: Rate Limiting)
@@ -177,12 +184,23 @@ app.use('/api', idempotencyMiddleware);
 
 // PRINCIPLE: Reliability - Health Checks
 // Health check endpoint for monitoring and auto-healing
+// Liveness answers only whether the process is alive. Readiness checks the
+// database, so Render can restart a dead process without restarting a process
+// that is up and waiting for a transient database failure to recover.
+const livenessHandler = (req, res) => {
+  res.json({
+    status: 'alive',
+    timestamp: new Date().toISOString(),
+    uptimeSeconds: Math.round(process.uptime()),
+  });
+};
+
 const healthHandler = (req, res) => {
   const dbReady = mongoose.connection.readyState === 1;
   const status = dbReady ? 'healthy' : 'degraded';
   const circuitStatus = getCircuitStatus();
   const latencyStats = getLatencyStats();
-  
+
   res.status(dbReady ? 200 : 503).json({
     status,
     timestamp: new Date().toISOString(),
@@ -191,6 +209,7 @@ const healthHandler = (req, res) => {
       mongodb: dbReady ? 'ready' : 'unavailable',
       authentication: 'ready',
       h3: 'ready',
+      backgroundJobs: getSchedulerStatus(),
       circuitBreakers: circuitStatus,
       pipeline: getPipelineStatus(),
     },
@@ -200,6 +219,7 @@ const healthHandler = (req, res) => {
   });
 };
 
+app.get('/health/live', livenessHandler);
 app.get('/health', healthHandler);
 app.get('/api/health', healthHandler);
 
@@ -217,6 +237,9 @@ app.use('/api/v1/alerts', alertRoutes);
 app.use('/api/v1/system', systemRoutes);
 app.use('/api/v1/intelligence', intelligenceRoutes);
 app.use('/api/v1/internal', internalRoutes);
+// Public, token-protected email approval page. No login is needed because the
+// one-time link in the operator email is the credential.
+app.use('/api/v1/approval', approvalRoutes);
 
 console.log('[server] Frontend dist path:', frontendDist, 'exists:', existsSync(frontendDist));
 if (existsSync(frontendDist)) {
@@ -285,15 +308,10 @@ app.use((err, req, res, next) => {
 });
 
 let server;
-let pollersStarted = false;
-let escalationStarted = false;
 
 const shutdown = async (signal) => {
   console.log(`[server] ${signal} received; initiating graceful shutdown.`);
-  stopEscalationMonitor();
-  stopAlertMonitor();
-  stopForecastVerifier();
-  stopScheduledPipeline();
+  await stopBackgroundScheduler();
   await closeStreamServer();
   if (server) {
     await new Promise((resolve) => server.close(() => resolve()));
@@ -308,16 +326,11 @@ process.once('SIGINT', () => shutdown('SIGINT'));
 
 connectDB()
   .then(async () => {
-    startTelemetryPollers();
-    pollersStarted = true;
-    startEscalationMonitor();
-    escalationStarted = true;
-    startAlertMonitor();
-    startForecastVerifier();
-    
-    // Start the scheduled data pipeline (Open-Meteo + Simulated Transit)
-    startScheduledPipeline();
-    
+    // One web instance owns the background jobs. Extra instances stand by and
+    // take over when the lease expires, so scaling out cannot duplicate SMS,
+    // provider calls or pipeline writes.
+    await startBackgroundScheduler();
+
     server = app.listen(port, () => {
       console.log(`Server running on http://localhost:${port} (${process.env.NODE_ENV || 'development'})`);
     });

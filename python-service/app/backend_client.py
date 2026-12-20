@@ -45,6 +45,39 @@ def notify(phones: list[str], message: str) -> dict[str, Any]:
     return _post("notify", {"phones": phones, "message": message})
 
 
+def request_approval(
+    h3_index: str,
+    *,
+    run_id: str,
+    severity: str,
+    effective_risk: float,
+    dispatch_message: str,
+    recommended_resources: list[str],
+    incident_id: str | None = None,
+    crew_id: str | None = None,
+    category: str | None = None,
+) -> dict[str, Any]:
+    """Ask the Node backend to email the operator a one-time approval link.
+
+    This only requests human approval. It never dispatches a crew or changes
+    incident status; the operator's click in the email does that.
+    """
+    return _post(
+        "approval-request",
+        {
+            "h3Index": h3_index,
+            "incidentId": incident_id,
+            "runId": run_id,
+            "severity": severity,
+            "effectiveRisk": effective_risk,
+            "dispatchMessage": dispatch_message,
+            "recommendedResources": recommended_resources,
+            "crewId": crew_id,
+            "category": category,
+        },
+    )
+
+
 def probe() -> dict[str, Any]:
     """Check that the backend is reachable and accepts this service's key.
 

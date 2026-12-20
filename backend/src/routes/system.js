@@ -6,6 +6,7 @@ import { getAlertSummary } from '../services/alertService.js';
 import { getForecastAccuracy } from '../services/forecastAudit.js';
 import { trainForecastModel } from '../services/forecastModel.js';
 import { getEnvCheck } from '../services/envCheck.js';
+import { getSchedulerStatus } from '../services/backgroundScheduler.js';
 import { getConnectionStats } from '../services/streamManager.js';
 import { streamClientCount } from '../engine/stream.js';
 import { cityCodesFor, isAdmin } from '../utils/cityScope.js';
@@ -47,6 +48,7 @@ router.get('/status', protect, authorize('operator', 'admin'), async (req, res, 
         ...getConnectionStats(),
         sseClients: streamClientCount(),
       },
+      backgroundJobs: getSchedulerStatus(),
       queue,
       alerts,
       sources,

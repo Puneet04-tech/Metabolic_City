@@ -1,5 +1,8 @@
 # System Design Principles - Implementation Status
 
+> **Historical report (superseded).** Some counts and status values below are out of
+> date. See [PORTFOLIO_METRICS.md](./PORTFOLIO_METRICS.md) for current verified results.
+
 **Date:** October 8, 2026  
 **Total Principles:** 10  
 **Fully Implemented:** 7  

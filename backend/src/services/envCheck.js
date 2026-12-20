@@ -83,6 +83,13 @@ export function buildNodeEnvChecks(env = process.env) {
   add('EMAIL_API_KEY', auth, { aliases: ['BREVO_API_KEY', 'RESEND_API_KEY'] });
   add('EMAIL_FROM', auth);
   add('EMAIL_FROM_NAME', auth, { defaultValue: 'Metabolic City' });
+  add('EMAIL_APPROVAL_TTL_MINUTES', auth, {
+    defaultValue: '60',
+    hint: 'Minutes an email approval link stays valid.',
+  });
+  add('EMAIL_APPROVAL_BASE_URL', auth, {
+    hint: 'Optional base URL for approval links. Defaults to the Node public URL.',
+  });
 
   const providers = 'Weather, traffic & transit';
   add('WEATHER_API_PROVIDER', providers, { defaultValue: 'openmeteo' });
@@ -97,7 +104,7 @@ export function buildNodeEnvChecks(env = process.env) {
   add('TOMTOM_INCIDENT_MONTHLY_LIMIT', providers, { defaultValue: '2500' });
   add('OPENMETEO_MONTHLY_LIMIT', providers, { defaultValue: '8000' });
   add('TRAFFIC_PROBES_PER_CITY', providers, { defaultValue: '20' });
-  add('TRAFFIC_POLL_MINUTES', providers, { defaultValue: '240' });
+  add('TRAFFIC_POLL_MINUTES', providers, { defaultValue: '30' });
   add('TRANSIT_SIMULATION_ENABLED', providers, { defaultValue: 'false' });
   add('GTFS_RT_URL', providers, { hint: 'Optional. GTFS realtime is opt-in.' });
   add('OSM_USER_AGENT', providers, {
@@ -109,9 +116,9 @@ export function buildNodeEnvChecks(env = process.env) {
 
   const pipeline = 'Pipeline & risk';
   add('PIPELINE_ENABLED', pipeline, { defaultValue: 'true' });
-  add('PIPELINE_CYCLE_MINUTES', pipeline, { defaultValue: '240' });
+  add('PIPELINE_CYCLE_MINUTES', pipeline, { defaultValue: '10' });
   add('PRIMARY_CITY', pipeline, { defaultValue: 'bhopal' });
-  add('CITIES', pipeline, { defaultValue: 'bhopal,indore,sehore' });
+  add('CITIES', pipeline, { defaultValue: 'bhopal,sehore,ashta' });
   add('BHOPAL_LAT', pipeline, { defaultValue: '23.2599' });
   add('BHOPAL_LON', pipeline, { defaultValue: '77.4126' });
   add('INDORE_LAT', pipeline, { defaultValue: '22.7196' });
@@ -143,6 +150,7 @@ export function buildNodeEnvChecks(env = process.env) {
   add('ESCALATION_TIMEOUT_MINUTES', security, { defaultValue: '15' });
   add('REDIS_ENABLED', security, { defaultValue: 'false' });
   add('REDIS_URL', security, { hint: 'Only when REDIS_ENABLED is true.' });
+  add('SCHEDULER_LEASE_TTL_MS', security, { defaultValue: '90000' });
   add('ALLOW_SYNTHETIC_SEED', security, { defaultValue: 'false' });
   add('PUBLIC_URL', security, { hint: 'Optional extra browser origin.' });
 
@@ -210,10 +218,16 @@ export async function getEnvCheck() {
   }));
   const python = await fetchPythonChecks();
   const checks = [...nodeChecks, ...python.checks];
+  const summary = summarizeEnvChecks(checks);
   return {
     generatedAt: new Date().toISOString(),
     checks,
-    summary: summarizeEnvChecks(checks),
+    summary: {
+      ...summary,
+      // A missing Python reply means required checks were not checked at all,
+      // so the combined result is incomplete until both services answer.
+      complete: python.reachable && summary.requiredOk === summary.requiredTotal,
+    },
     python: {
       reachable: python.reachable,
       error: python.error,

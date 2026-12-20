@@ -1,5 +1,8 @@
 # System Design Principles - Final Implementation Report
 
+> **Historical report (superseded).** Some features and numbers below no longer match
+> the code. See [PORTFOLIO_METRICS.md](./PORTFOLIO_METRICS.md) for current verified results.
+
 **Date:** October 9, 2026  
 **Status:** All Remaining Features Implemented
 

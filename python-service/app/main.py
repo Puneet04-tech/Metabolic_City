@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from .agents import latest_runs, run_workflow
+from .agents import AGENT_ROLES, latest_runs, run_workflow
 from .autonomy import autonomy_status, start_autonomy, stop_autonomy
 from .backend_client import probe as probe_actions
 from .config import settings
@@ -14,6 +14,7 @@ from .data_quality import telemetry_quality
 from .forecast_ml import model_status as forecast_model_status, train_and_store as train_forecast_model
 from .db import db, json_safe, ping, server_role
 from .env_check import env_check as env_check_status
+from .evaluation import run_evaluation
 from .h3_service import all_cell_documents, cell_document, critical_hubs, graph_analysis, multi_resolution
 from .memory_service import build_memory
 from .rag_service import rebuild_knowledge, retrieve
@@ -70,6 +71,7 @@ def startup() -> None:
         db().knowledge_documents.create_index("docId", unique=True)
         db().knowledge_documents.create_index([("sourceType", 1), ("h3Index", 1)])
         db().agent_runs.create_index([("h3Index", 1), ("createdAt", -1)])
+        db().evaluation_runs.create_index([("createdAt", -1)])
         if settings.knowledge_rebuild_on_start or db().knowledge_documents.count_documents({}) == 0:
             rebuild_knowledge()
     except Exception as error:
@@ -106,6 +108,8 @@ def health() -> dict[str, Any]:
         "databaseRole": server_role() if database_ready else "unavailable",
         "realtime": realtime_status(),
         "autonomy": autonomy_status(),
+        "agents": {"count": len(AGENT_ROLES), "roles": AGENT_ROLES},
+        "approvalChannel": "email",
         "forecastModel": forecast_model_status(),
         "agentActions": settings.agent_actions_status(),
         "features": {
@@ -144,13 +148,11 @@ def realtime() -> dict[str, Any]:
 
 @app.get("/v1/agent-actions/status")
 def agent_actions(probe: bool = False) -> dict[str, Any]:
-    """Why autonomous runs do or do not act, plus an optional live key check."""
+    """Show that agents are advisory only, plus an optional live key check."""
     status = settings.agent_actions_status()
     status["nextStep"] = (
-        None
-        if status["armed"]
-        else "Set the listed variables on the intelligence service and redeploy; "
-        "INTELLIGENCE_ACTION_KEY must equal the backend service's value."
+        "Five agents run the loop and email the plan to the operator. "
+        "Open the email link to approve; the backend then dispatches and changes status."
     )
     if probe:
         status["probe"] = probe_actions()
@@ -290,6 +292,30 @@ def run_incident_agents(incident_id: str, act: bool = False) -> dict[str, Any]:
     if not incident:
         raise HTTPException(status_code=404, detail="Incident not found")
     return run_workflow(incident.get("h3Index"), incident_id=incident_id, act=act)
+
+
+@app.post("/v1/evaluation/run")
+def evaluation_run() -> dict[str, Any]:
+    """Run the deterministic offline evaluation and store the result."""
+    result = run_evaluation()
+    try:
+        db().evaluation_runs.insert_one(
+            {**result, "createdAt": datetime.now(timezone.utc)}
+        )
+    except Exception as error:
+        result["stored"] = False
+        result["storeError"] = type(error).__name__
+    return json_safe(result)
+
+
+@app.get("/v1/evaluation/status")
+def evaluation_status() -> dict[str, Any]:
+    """Latest stored evaluation, or a fresh run when none is stored yet."""
+    try:
+        latest = db().evaluation_runs.find_one({}, sort=[("createdAt", -1)])
+    except Exception:
+        latest = None
+    return json_safe(latest) if latest else run_evaluation()
 
 
 @app.get("/v1/forecast/status")
