@@ -15,8 +15,8 @@ vi.mock('../api.js', () => ({
 }));
 
 const { default: Admin } = await import('./Admin.jsx');
-const { default: ThresholdForm } = await import('../components/admin/ThresholdForm');
-const { default: UsersPanel } = await import('../components/admin/UsersPanel');
+const { default: ThresholdForm } = await import('../components/Admin/ThresholdForm');
+const { default: UsersPanel } = await import('../components/Admin/UsersPanel');
 const { default: EnvCheckPanel } = await import('../components/Admin/EnvCheckPanel');
 const { default: StatusDot } = await import('../components/ui/StatusDot/StatusDot');
 

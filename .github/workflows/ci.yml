@@ -62,6 +62,9 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
+      - name: Import case check
+        working-directory: frontend
+        run: npm run lint:imports
       - name: Tests
         working-directory: frontend
         run: npm test

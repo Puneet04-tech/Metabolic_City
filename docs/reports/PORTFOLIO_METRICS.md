@@ -74,12 +74,13 @@ Do not compare these numbers with production traffic.
 
 1. Backend unit tests and integration tests against a MongoDB 7 service container (Node 20).
 2. Python tests and the offline evaluation suite.
-3. Frontend tests on Node 24 and production build. Node 24 is required because `jsdom 30` needs Node 22.22+ or 24.15+; the first CI run failed on Node 20 for this reason.
+3. Frontend import case check, tests on Node 24, and production build. Node 24 is required because `jsdom 30` needs Node 22.22+ or 24.15+.
 
 Run history:
 
 - Run 1 (`11da50b`): backend and Python jobs passed. Frontend tests failed because CI used Node 20, which `jsdom 30` does not support. Fixed by moving the frontend job to Node 24.
-- Run 2: result is added after the fix is pushed. See the badge and Actions page:
+- Run 2 (`6cd4519`): backend and Python jobs passed again. Frontend tests loaded two test files as 0 tests because Windows had hidden wrong-case imports (`components/field/...` and `components/admin/...` instead of `Field` and `Admin`). Fixed the import paths and added `npm run lint:imports`, which scans all relative imports for exact case on any operating system.
+- Run 3: see the badge and Actions page:
   https://github.com/Puneet04-tech/Metabolic_City/actions/workflows/ci.yml
 
 ## Demo flow for a supervisor (about 4 minutes)
@@ -110,6 +111,7 @@ Run history:
 | An LLM brief could state a lower priority or wrong risk score | Brief guard rejects the text and uses the grounded deterministic template. |
 | Vectors from different embedding models were compared as if equal | Mismatched models drop the semantic score, are counted in `modelMismatch`, and trigger a rebuild. |
 | First CI run failed in the frontend job on Node 20 | `jsdom 30` requires Node 22.22+ or 24.15+. The frontend CI job now uses Node 24. |
+| Second CI run loaded two frontend test files as 0 tests on Linux | Wrong-case imports (`field`, `admin`) worked on Windows but not on Linux. Fixed the paths and added `npm run lint:imports` to CI so this cannot return unnoticed. |
 | Benchmark script failed when Git Bash converted `/health` to a Windows path | The script now accepts a path without the leading slash and normalizes it. |
 
 ## Limits (not verified)

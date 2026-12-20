@@ -49,8 +49,8 @@ vi.mock('../lib/fieldOutbox.js', () => ({
 
 const { default: FieldTasks } = await import('./FieldTasks.jsx');
 const { default: FieldTaskDetail } = await import('./FieldTaskDetail.jsx');
-const { default: StatusStepper } = await import('../components/field/StatusStepper');
-const { default: TaskCard } = await import('../components/field/TaskCard');
+const { default: StatusStepper } = await import('../components/Field/StatusStepper');
+const { default: TaskCard } = await import('../components/Field/TaskCard');
 const { default: CitizenReport } = await import('./CitizenReport.jsx');
 const { actionLabelFor, nextStatusFor, prioritySeverity, TASK_STEPS } = await import('../lib/taskStatus');
 
