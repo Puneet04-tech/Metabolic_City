@@ -24,13 +24,16 @@ class EvaluationTest(unittest.TestCase):
         self.assertTrue(result["passed"], result["failedChecks"])
         self.assertEqual(result["failedChecks"], [])
         self.assertEqual(result["suite"], "metabolic-city-offline-eval-v1")
+        self.assertGreaterEqual(result["caseCount"], 200)
         for name, minimum in result["thresholds"].items():
             self.assertGreaterEqual(result["metrics"][name], minimum, name)
         self.assertIsInstance(result["latencyMs"]["totalMs"], float)
         self.assertGreater(result["latencyMs"]["totalMs"], 0.0)
-        self.assertEqual(result["cases"]["risk"], 8)
-        self.assertEqual(result["cases"]["routing"], 4)
-        self.assertEqual(result["cases"]["retrieval"], 2)
+        self.assertEqual(result["cases"]["risk"], 101)
+        self.assertEqual(result["cases"]["resource"], 48)
+        self.assertEqual(result["cases"]["routing"], 48)
+        self.assertEqual(result["cases"]["briefGuard"], 24)
+        self.assertEqual(result["cases"]["retrieval"], 6)
 
     def test_the_brief_guard_rejects_a_conflicting_llm_brief(self) -> None:
         result = run_evaluation()

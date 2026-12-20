@@ -1,5 +1,7 @@
 # Metabolic City AI - Urban Intelligence Platform
 
+[![CI](https://github.com/Puneet04-tech/Metabolic_City/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Puneet04-tech/Metabolic_City/actions/workflows/ci.yml)
+
 A software-first urban intelligence command system for municipal operations, field survey management, and real-time incident response. Built for Bhopal, Indore, and Sehore in Madhya Pradesh, India.
 
 **Current implementation:** 18 November 2026 — Cloudflare Workers AI, MongoDB change-stream realtime, live data-quality provenance, reader text sizes and a landing page that describes only what this build actually runs.
@@ -359,10 +361,14 @@ In `frontend/`:
 In `python-service/` (use `.venv/Scripts/python.exe` on Windows):
 
 - `python -m unittest discover -s tests -t .` - Python tests, including the offline evaluation checks
-- `python -c "from app.evaluation import run_evaluation; import json; print(json.dumps(run_evaluation(), indent=2))"` - Run the deterministic AI evaluation suite
+- `python -c "from app.evaluation import run_evaluation; import json; print(json.dumps(run_evaluation(), indent=2))"` - Run the deterministic AI evaluation suite (227 cases)
+
+In `backend/` for latency checks:
+
+- `node scripts/benchmark.mjs --url http://127.0.0.1:5055 --path health --requests 1000 --concurrency 20` - HTTP benchmark (local only)
 
 CI runs backend, Python and frontend checks from `.github/workflows/ci.yml`.
-Verified metrics and demo steps are in `docs/reports/PORTFOLIO_METRICS.md`.
+Verified metrics, benchmark results and demo steps are in `docs/reports/PORTFOLIO_METRICS.md`.
 
 ## 📡 API Endpoints
 
