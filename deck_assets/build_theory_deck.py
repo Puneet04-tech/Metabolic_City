@@ -1050,19 +1050,22 @@ def graph_slide():
 def rag_slide():
     s = new_slide(31, "Intelligence", "Retrieval is hybrid, because place matters",
                   "Semantic similarity alone is not enough for an incident in a specific cell and season.")
-    formula(s, 0.55, 1.55, 7.5, 1.08, "score = 0.50·semantic + 0.25·spatial + 0.15·temporal + 0.10·outcome",
+    formula(s, 0.55, 1.55, 7.5, 1.08, "score = 0.40 sem + 0.15 lex + 0.20 spatial + 0.09 temporal + 0.06 recency + 0.05 city + 0.05 outcome",
             "Top-k results are evidence for a brief; they are not instructions.")
     shape(s, MSO_SHAPE.RECTANGLE, 0.55, 2.86, 3.85, 3.6, CARD, LINE)
-    text(s, 0.75, 3.01, 3.4, 0.22, "THREE RETRIEVAL SIGNALS", 7.5, TEAL, True)
-    signals = [("Semantic", "cosine similarity of the query and document vectors.", "0.50"),
-               ("Spatial", "same cell, H3 distance, or shared res-6 parent.", "0.25"),
-               ("Temporal", "season and hour-of-day proximity; playbooks are season-neutral.", "0.15"),
-               ("Outcome", "resolved incidents outrank open or unverified context.", "0.10")]
+    text(s, 0.75, 3.01, 3.4, 0.22, "SEVEN WEIGHTED SIGNALS", 7.5, TEAL, True)
+    signals = [("Semantic", "vector similarity", "0.40"),
+               ("Lexical", "term overlap in text", "0.15"),
+               ("Spatial", "same cell or neighbour", "0.20"),
+               ("Temporal", "season and hour proximity", "0.09"),
+               ("Recency", "newer evidence ranks higher", "0.06"),
+               ("City", "same city code", "0.05"),
+               ("Outcome", "resolved beats open", "0.05")]
     for i, (t, d, w) in enumerate(signals):
-        y = 3.36 + i * 0.74
-        text(s, 0.75, y, 1.05, 0.2, t, 8.4, NAVY, True)
-        text(s, 1.82, y, 2.05, 0.46, d, 7.4, MUTED, spacing=0.93)
-        text(s, 3.88, y, 0.36, 0.2, w, 8.4, TEAL, True)
+        y = 3.24 + i * 0.45
+        text(s, 0.75, y, 0.95, 0.2, t, 8.2, NAVY, True)
+        text(s, 1.76, y, 2.05, 0.3, d, 7.3, MUTED, spacing=0.93)
+        text(s, 3.88, y, 0.36, 0.2, w, 8.2, TEAL, True)
     shape(s, MSO_SHAPE.RECTANGLE, 4.62, 2.86, 3.4, 3.6, CARD, LINE)
     text(s, 4.82, 3.01, 3.0, 0.22, "EMBEDDINGS", 7.5, PURPLE, True)
     text(s, 4.82, 3.32, 3.0, 0.4, "384 dimensions, locally reproducible.", 10.0, NAVY, True, spacing=0.95)
@@ -1083,33 +1086,37 @@ def rag_slide():
         "Sources and snippets are returned with the score.",
     ], size=7.6, gap=3, bullet=True, color="FFFFFF", lead="A9E7DD")
     text(s, 0.55, 6.62, 12.2, 0.2, "Hosted briefs use Cloudflare Workers AI; the deterministic template remains the fallback.", 7.2, FAINT, italic=True)
-    notes(s, "RAG scores 50 percent semantic, 25 percent spatial, 15 percent temporal and 10 percent outcome. That lets an incident in the same cell and season outrank a marginally closer wording elsewhere. The hosted embedding is Cloudflare Workers AI bge-small-en-v1.5 at 384 dimensions. A deterministic hashed lexical vector remains the no-account fallback. Briefs use Cloudflare llama-3.3-70b when configured, with a deterministic template fallback. There are 23 documents: 13 historical incidents and 10 project-authored playbooks. Playbooks are marked isOfficial false.")
+    notes(s, "RAG uses seven weighted signals: semantic 0.40, lexical 0.15, spatial 0.20, temporal 0.09, recency 0.06, city 0.05 and outcome 0.05. Results pass a score floor, are diversified per cell and promote one matching playbook when it clears the bar. That lets an incident in the same cell and season outrank a marginally closer wording elsewhere. A brief guard replaces an LLM brief that contradicts the computed priority or effective risk. Vectors from another embedding model are counted as modelMismatch and excluded from semantic scoring. The hosted embedding is Cloudflare Workers AI bge-small-en-v1.5 at 384 dimensions. A deterministic hashed lexical vector remains the no-account fallback. Briefs use Cloudflare llama-3.3-70b when configured, with a deterministic template fallback. There are 23 documents: 13 historical incidents and 10 project-authored playbooks. Playbooks are marked isOfficial false.")
 
 # 32 — LangGraph
 def langgraph_slide():
-    s = new_slide(32, "Intelligence", "Eight nodes, one advisory workflow",
-                  "LangGraph assembles evidence and a recommendation; it never performs the dispatch.")
-    nodes = [("detect_incident", "category from cell context"), ("risk_assessment", "cell + alert + forecast"),
-             ("context_retrieval", "hybrid RAG top-k"), ("resource_allocation", "playbook + crew options"),
-             ("communication", "brief + dry-run plan"), ("execution", "read persisted progress"),
-             ("escalation_agent", "recommend or hold"), ("learning_agent", "store outcome sample")]
-    for i, (t, d) in enumerate(nodes):
-        x = 0.55 + (i % 4) * 3.1; y = 1.55 + (i // 4) * 2.12
-        col = TEAL if i < 4 else (AMBER if i < 7 else GREEN)
-        shape(s, MSO_SHAPE.RECTANGLE, x, y, 2.92, 1.48, CARD, LINE)
-        shape(s, MSO_SHAPE.RECTANGLE, x, y, 2.92, 0.045, col)
-        text(s, x + 0.16, y + 0.18, 2.55, 0.22, f"0{i+1}", 7.5, col, True)
-        text(s, x + 0.16, y + 0.45, 2.55, 0.24, t, 8.8, NAVY, True)
-        text(s, x + 0.16, y + 0.8, 2.55, 0.46, d, 7.2, MUTED, spacing=0.93)
-        if i % 4 < 3:
-            arrow(s, x + 2.94, y + 0.64, 0.12, 0.1, LINE)
-    text(s, 11.95, 3.3, 0.55, 0.22, "↓", 10, FAINT, True)
+    s = new_slide(32, "Intelligence", "Five agents, one approval gate",
+                  "One graph. LOW/MODERATE runs end at Operations. HIGH/CRITICAL runs email the operator first.")
+    nodes = [("01", "Sentinel", "Detect and score risk"), ("02", "Evidence", "Seven-signal RAG"),
+             ("03", "Planner", "Resources + guarded brief"), ("04", "Approval", "Email operator link"),
+             ("05", "Operations", "Dry-run plan + lifecycle")]
+    for i, (num, name, desc) in enumerate(nodes):
+        x = 0.55 + i * 2.48
+        col = AMBER if i == 3 else TEAL
+        shape(s, MSO_SHAPE.RECTANGLE, x, 1.55, 2.30, 1.62, CARD, LINE)
+        shape(s, MSO_SHAPE.RECTANGLE, x, 1.55, 2.30, 0.045, col)
+        text(s, x + 0.16, 1.74, 0.8, 0.22, num, 7.5, col, True)
+        text(s, x + 0.16, 2.02, 1.95, 0.26, name, 10.5, NAVY, True)
+        text(s, x + 0.16, 2.40, 1.95, 0.52, desc, 7.8, MUTED, spacing=0.93)
+    shape(s, MSO_SHAPE.RECTANGLE, 0.55, 3.48, 5.95, 0.92, GREEN_S, None)
+    text(s, 0.78, 3.62, 5.5, 0.64, "LOW / MODERATE\nPlanner -> Operations. No approval email.", 8.8, GREEN, True, spacing=0.95)
+    shape(s, MSO_SHAPE.RECTANGLE, 6.83, 3.48, 5.95, 0.92, AMBER_S, None)
+    text(s, 7.06, 3.62, 5.5, 0.64, "HIGH / CRITICAL\nPlanner -> Approval -> Operations. Operator clicks the one-time link; Node dispatches.", 8.8, AMBER, True, spacing=0.95)
+    shape(s, MSO_SHAPE.RECTANGLE, 0.55, 4.72, 12.23, 0.85, CARD, LINE)
+    text(s, 0.78, 4.88, 11.7, 0.55,
+         "Approval gate: only a SHA-256 token hash is stored. Approve sets DISPATCHED and notifies the crew; reject or expiry sets OVERRIDDEN.\n227-case offline evaluation scores 1.00 on every metric.",
+         8.8, NAVY, True, spacing=0.98)
     shape(s, MSO_SHAPE.RECTANGLE, 0.55, 5.85, 12.23, 0.92, AMBER_S, None)
     text(s, 0.78, 6.0, 11.7, 0.56,
-         "Hard stops: no dispatch, no SMS, no incident status change, no online retraining. Notifications are queued as dry-run plans.",
-         10.5, AMBER, True, spacing=0.95)
+         "Hard stops: Node refuses internal dispatch without an approved record. Agents stay advisory; no online retraining.",
+         10.0, AMBER, True, spacing=0.95)
     shape(s, MSO_SHAPE.RECTANGLE, 0.55, 6.95, 12.23, 0.01, AMBER)
-    notes(s, "The graph has eight nodes in a fixed sequence: detect incident, risk assessment, context retrieval, resource allocation, communication, execution, escalation agent and learning agent. It resolves category, severity and urgency, retrieves top-k evidence, prepares resource and crew options, writes a grounded brief, reads persisted progress, recommends escalation, and stores an outcome sample. The run is marked dryRun true. Notifications are not sent, status is not changed and retraining is deferred offline.")
+    notes(s, "The graph has five agents: Sentinel, Evidence, Planner, Approval and Operations. After Planner a conditional edge sends LOW/MODERATE runs directly to Operations and HIGH/CRITICAL runs through Approval. Sentinel resolves category, severity and effective risk. Evidence retrieves top-k context with seven-signal RAG and cell memory. Planner selects resources and crews and writes a guarded brief. Approval calls Node, which creates a DETECTED incident and emails active operators a one-time link stored only as a SHA-256 hash. Operations builds the dry-run notification plan and lifecycle guidance. The operator approves from the emailed HTML page; Node then sets DISPATCHED, assigns a crew and notifies the crew. Reject sets OVERRIDDEN; a used link returns 409 and an expired link returns 410 and closes the open incident. The 227-case offline evaluation covers risk bands, resources, routing, brief guard and retrieval.")
 
 # 33 — Reliability and security
 def reliability_slide():

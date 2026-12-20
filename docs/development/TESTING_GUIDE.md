@@ -1,7 +1,24 @@
 # System Design Principles - Testing Guide
 
 **Purpose:** Demonstrate all implemented system design principles to supervisor  
-**Date:** October 11, 2026
+**Date:** October 11, 2026 (updated 20 December 2026)
+
+> **Current commands (20 December 2026):** phases below are kept as the original October demo script; where they conflict with the current suite, use this section and the updated Phase 2, 3 and 5 blocks.
+>
+> | Check | Command | Last verified local result |
+> | --- | --- | --- |
+> | Backend unit | `cd backend && npm run test:unit` | 17 suites, 136 tests passed |
+> | Backend integration | `cd backend && npm run test:integration` | 1 suite, 2 tests passed against a local MongoDB; never run against production |
+> | Python | `cd python-service && .venv/Scripts/python.exe -m unittest discover -s tests -t .` | 75 tests passed |
+> | Python evaluation | `cd python-service && .venv/Scripts/python.exe tests/test_evaluation.py` | 227 cases, all metrics 1.00 |
+> | Frontend import case check | `cd frontend && npm run lint:imports` | passed |
+> | Frontend tests | `cd frontend && npm test` | 161 tests in 13 files passed; needs Node 22.22+ or 24.15+ (`jsdom 30`) |
+> | Frontend build | `cd frontend && npm run build` | passed |
+> | Benchmark | `cd backend && node scripts/benchmark.mjs --url http://127.0.0.1:5055 --path health --requests 1000 --concurrency 20` | Node health 3288 req/s, p95 11.8 ms; Python health 338 req/s, p95 92.3 ms |
+>
+> GitHub Actions (`.github/workflows/ci.yml`) runs backend unit plus integration with a MongoDB service container, Python tests including the 227-case evaluation, frontend import case check, frontend tests on Node 24, and the frontend production build.
+>
+> Email approval coverage: unit tests in `backend/tests/unit/emailApproval.test.js` pin token hashing, expiry, atomic claim and reject; `backend/tests/integration/emailApproval.test.js` covers request creation, replay protection and expiry closure. A real provider email and live approval-link click need `EMAIL_API_KEY` and a verified `EMAIL_FROM` and are not part of the offline suite.
 
 ---
 
@@ -41,18 +58,17 @@ cd backend
 npm run test:unit
 ```
 
-**Expected Output:**
+**Expected Output (current):**
 ```
-PASS  tests/models/SpatialCell.test.js
-PASS  tests/utils/transactions.test.js
+Test Suites: 17 passed, 17 total
+Tests:       136 passed, 136 total
+```
 
-Test Suites: 2 passed, 2 total
-Tests:       15 passed, 15 total
-```
+Includes approval token hashing, expiry and atomic claim, the dispatch gate, scheduler leases, risk engine, spatial analysis and auth. The old `SpatialCell.test.js` and `transactions.test.js` files are not part of the current suite.
 
 **Principles Verified:**
 - ✅ Maintainability (Unit tests)
-- ✅ Data Integrity (Transaction tests)
+- ✅ Data Integrity (Transaction and approval tests)
 
 ---
 
@@ -64,27 +80,20 @@ cd backend
 npm run test:integration
 ```
 
-**Expected Output:**
+**Expected Output (current):**
 ```
-PASS  tests/integration/spatialCells.test.js
+PASS  tests/integration/emailApproval.test.js
 
 Test Suites: 1 passed, 1 total
-Tests:       20 passed, 20 total
-
-Categories:
-- Ingestion Boundary Testing (4 tests)
-- Spatial Cell CRUD Operations (3 tests)
-- Geospatial Indexing (2 tests)
-- Dead Letter Queue (2 tests)
-- Spatial Cell Queries (3 tests)
-- Cell Locking State Machine (2 tests)
-- Health Check Endpoint (2 tests)
+Tests:       2 passed, 2 total
 ```
+
+The integration test needs a disposable local MongoDB. `backend/tests/setup.js` forces `MONGO_URI=mongodb://localhost:27017/metabolic_city_test`; the suite calls `deleteMany({})` and must never point at production. The old `spatialCells.test.js` integration test was removed with the stale `SpatialCell` hook.
 
 **Principles Verified:**
 - ✅ Maintainability (Integration tests)
-- ✅ Data Integrity (4 Shadow Paths)
-- ✅ Spatial Intelligence (Geospatial indexing)
+- ✅ Data Integrity (Approval replay and expiry)
+- ✅ Security (One-time tokens and dispatch gate)
 
 ---
 
@@ -119,29 +128,30 @@ curl -X GET http://localhost:5000/api/v1/spatial-cells
 
 ---
 
-### Phase 5: Performance Testing - Async Ingestion (5 minutes)
-**Goal:** Verify O(1) ingestion latency
+### Phase 5: Performance Testing - HTTP Latency Benchmark (5 minutes)
+**Goal:** Measure response latency with a reproducible script. The old sync vs async sensor-ingest example and its unmeasured “100x” claim are historical; the platform uses external telemetry adapters, not field sensors.
 
 ```bash
-# Test synchronous endpoint (old way)
-time curl -X POST http://localhost:5000/api/v1/telemetry/transit \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
-  -d '{"latitude":23.2599,"longitude":77.4126,"cityCode":"CITY-IND-BPL8"}'
-
-# Test async endpoint (new way)
-time curl -X POST http://localhost:5000/api/v1/telemetry/ingest \
-  -H "Content-Type: application/json" \
-  -d '{"lat":23.2599,"lng":77.4126,"reading":85.5,"sensorId":"SENSOR_BPL_01"}'
-
-# Compare response times:
-# Sync: ~500ms
-# Async: ~5ms (100x faster)
+cd backend
+node scripts/benchmark.mjs --url http://127.0.0.1:5055 --path health --requests 1000 --concurrency 20
+node scripts/benchmark.mjs --url http://127.0.0.1:8001 --path health --requests 300 --concurrency 10
+node scripts/benchmark.mjs --url http://127.0.0.1:8001 --path v1/evaluation/status --requests 100 --concurrency 5
 ```
 
+Verified local results (20 December 2026, single machine, health/evaluation endpoints only):
+
+| Endpoint | Throughput | Latency |
+| --- | --- | --- |
+| Node `/health` | 3288 req/s | p95 11.8 ms |
+| Python `/health` | 338 req/s | p95 92.3 ms |
+| Python `/v1/evaluation/status` | 30.6 req/s | p50 314.8 ms, p95 438.4 ms |
+| Python `/v1/evaluation/run` | 27.3 req/s | p50 170.6 ms, p95 290.1 ms |
+
+These are local health-path measurements, not a production load test or a metropolitan-scale benchmark.
+
 **Principles Verified:**
-- ✅ Performance (Async processing)
-- ✅ Scalability (Job queue)
+- ✅ Performance (Measured with a reusable script)
+- ✅ Maintainability (Reproducible numbers)
 
 ---
 
@@ -293,14 +303,15 @@ npm run dev
 
 ## 📊 TEST RESULTS SUMMARY
 
-### Automated Tests
-- **Unit Tests:** 15 tests expected to pass
-- **Integration Tests:** 20 tests expected to pass
-- **Total:** 35 tests
+### Automated Tests (verified local counts, 20 December 2026)
+- **Backend unit:** 136 tests in 17 suites
+- **Backend integration:** 2 tests in 1 suite (requires a disposable local MongoDB)
+- **Python:** 75 tests, including the 227-case offline evaluation
+- **Frontend:** 161 tests in 13 files (Node 22.22+ or 24.15+), plus the import case check
 
 ### Manual Tests
 - **Security:** Rate limiting, JWT, idempotency
-- **Performance:** Async vs sync ingestion (100x difference)
+- **Performance:** Local HTTP latency benchmark via `backend/scripts/benchmark.mjs`
 - **Spatial Intelligence:** 4 spatial analysis endpoints
 - **Latency Monitoring:** p50/p95/p99 tracking
 - **Backup Automation:** Create, verify, list
@@ -316,8 +327,8 @@ npm run dev
 | Scalability | Automated/Manual | ✅ | Server startup, Redis caching, job queue |
 | Reliability | Automated/Manual | ✅ | Health checks, circuit breakers, DLQ |
 | Security | Manual | ✅ | Rate limiting, JWT, idempotency |
-| Performance | Manual | ✅ | O(1) ingestion, latency monitoring |
-| Maintainability | Automated | ✅ | Unit/integration tests (35 tests) |
+| Performance | Manual | ✅ | Scripted HTTP benchmark; latency monitoring |
+| Maintainability | Automated | ✅ | 136 backend unit, 2 integration, 75 Python, 161 frontend tests |
 | Usability | Manual | ✅ | Optimistic UI, accessibility |
 | Data Integrity | Automated/Manual | ✅ | Transactions, event sourcing, backups |
 | Real-Time Processing | Manual | ✅ | Latency monitoring, WebSocket |
@@ -340,11 +351,17 @@ sleep 5
 echo "=== Phase 2: Unit Tests ==="
 npm run test:unit
 
-echo "=== Phase 3: Integration Tests ==="
+echo "=== Phase 3: Integration Tests (needs local MongoDB) ==="
 npm run test:integration
 
 echo "=== Phase 4: Health Check ==="
 curl http://localhost:5000/health
+
+echo "=== Phase 5: Python Tests ==="
+(cd ../python-service && .venv/Scripts/python.exe -m unittest discover -s tests -t .)
+
+echo "=== Phase 6: Frontend Checks ==="
+(cd ../frontend && npm run lint:imports && npm test)
 
 echo "=== Phase 5: Clean Up ==="
 kill $SERVER_PID
@@ -366,12 +383,12 @@ echo "Manual tests in guide above"
 ### 2. Show Automated Tests
 - Run unit tests (quick)
 - Run integration tests (comprehensive)
-- Highlight: "35 automated tests maintain code quality"
+- Highlight: "136 backend unit tests, plus Python, frontend and 227-case evaluation suites"
 
 ### 3. Demonstrate Performance
-- Compare sync vs async ingestion
-- Show latency monitoring
-- Highlight: "100x faster with async processing"
+- Run `backend/scripts/benchmark.mjs` against Node and Python health endpoints
+- Show the recorded p95 latency and throughput table
+- Highlight: "Measured health-endpoint latency, not an unverified speedup claim"
 
 ### 4. Show Spatial Intelligence
 - Multi-resolution H3 analysis

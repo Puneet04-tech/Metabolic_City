@@ -606,49 +606,49 @@ add_rect(s, 6.86, 5.02, 5.42, 0.42, fill=TEAL_DARK, line=RGBColor(0x1A, 0x5A, 0x
 add_text(s, "RANKED CONTEXT  →  advisory brief", 7.02, 5.14, 5.05, 0.18, size=7.6, color=TEAL, bold=True)
 add_text(s, "Cloudflare Workers AI embeddings and briefs when configured; deterministic local vectors and templates are the fallback. Playbooks are project-authored; isOfficial: false.",
          6.86, 5.62, 5.40, 0.40, size=7.6, color=DIM, line_spacing=0.92)
-add_notes(s, "Graph analytics is NetworkX over real stored cells. RAG is hybrid retrieval over spatial, semantic and temporal signals. Be explicit: the hosted path is Cloudflare Workers AI bge-small-en-v1.5; deterministic hashed vectors are the no-account fallback. The 10 playbooks are project-authored templates, not official municipal SOPs.")
+add_notes(s, "Graph analytics is NetworkX over real stored cells. RAG is hybrid retrieval over seven weighted signals: semantic 0.40, lexical 0.15, spatial 0.20, temporal 0.09, recency 0.06, city 0.05 and outcome 0.05, with a score floor, per-cell diversification, playbook promotion and a brief guard. Be explicit: the hosted path is Cloudflare Workers AI bge-small-en-v1.5; deterministic hashed vectors are the no-account fallback. The 10 playbooks are project-authored templates, not official municipal SOPs.")
 
 
 # 12 — LangGraph
 s = new_slide(prs, 12, TOTAL)
-add_section(s, "04 · Python intelligence", "LangGraph: eight advisory nodes",
-            "A traceable incident-resolution workflow, not an autonomous dispatcher.")
+add_section(s, "04 · Python intelligence", "LangGraph: five agents, one approval gate",
+            "A traceable decision workflow. LOW/MODERATE runs end at Operations; HIGH/CRITICAL runs email the operator first.")
 nodes = [
-    ("01", "DETECT", "incident / cell"), ("02", "RISK", "severity + urgency"),
-    ("03", "CONTEXT", "RAG retrieval"), ("04", "RESOURCES", "skills + proximity"),
-    ("05", "COMMUNICATE", "dispatch text"), ("06", "EXECUTE", "progress check"),
-    ("07", "ESCALATE", "threshold breach"), ("08", "LEARN", "outcome sample"),
+    ("01", "SENTINEL", "detect and score risk"), ("02", "EVIDENCE", "7-signal RAG retrieval"),
+    ("03", "PLANNER", "resources + guarded brief"), ("04", "APPROVAL", "operator email link"),
+    ("05", "OPERATIONS", "dry-run plan + lifecycle"),
 ]
 for i, (num, title, desc) in enumerate(nodes):
-    col, row = i % 4, i // 4
-    x = 0.70 + col * 2.54
-    y = 1.78 + row * 1.32
-    add_rect(s, x, y, 2.28, 0.98, fill=CARD, line=LINE)
-    add_rect(s, x, y, 0.055, 0.98, fill=TEAL if row == 0 else AMBER, radius=False)
-    add_text(s, num, x + 0.17, y + 0.12, 0.38, 0.18, size=7.2, color=TEAL if row == 0 else AMBER, bold=True)
-    add_text(s, title, x + 0.55, y + 0.10, 1.55, 0.2, size=8.5, color=TEXT, bold=True)
-    add_text(s, desc, x + 0.17, y + 0.48, 1.92, 0.32, size=7.6, color=MUTED)
-    if i < 7:
-        if col == 3:
-            add_arrow(s, x + 1.14, y + 0.99, x - 1.40, y + 1.31, color=LINE, width=1.0)
-        else:
-            add_arrow(s, x + 2.28, y + 0.49, x + 2.54, y + 0.49, color=LINE, width=1.0)
+    x = 0.70 + i * 2.03
+    y = 1.78
+    col = AMBER if i == 3 else TEAL
+    add_rect(s, x, y, 1.82, 0.98, fill=CARD, line=LINE)
+    add_rect(s, x, y, 0.055, 0.98, fill=col, radius=False)
+    add_text(s, num, x + 0.14, y + 0.12, 0.38, 0.18, size=7.2, color=col, bold=True)
+    add_text(s, title, x + 0.50, y + 0.10, 1.25, 0.2, size=8.0, color=TEXT, bold=True)
+    add_text(s, desc, x + 0.14, y + 0.48, 1.55, 0.38, size=7.2, color=MUTED)
+add_rect(s, 0.70, 3.10, 4.85, 1.05, fill=TEAL_DARK, line=RGBColor(0x1A, 0x5A, 0x54))
+add_text(s, "LOW / MODERATE", 0.90, 3.27, 2.2, 0.2, size=8.2, color=TEAL, bold=True)
+add_text(s, "Planner -> Operations. No approval email.", 0.90, 3.55, 4.4, 0.3, size=8.8, color=TEXT)
+add_rect(s, 5.80, 3.10, 4.85, 1.05, fill=RGBColor(0x22, 0x1A, 0x0C), line=RGBColor(0x6B, 0x4A, 0x1E))
+add_text(s, "HIGH / CRITICAL", 6.00, 3.27, 2.4, 0.2, size=8.2, color=AMBER, bold=True)
+add_text(s, "Planner -> Approval -> Operations. Operator clicks the one-time email link; Node dispatches.",
+         6.00, 3.55, 4.45, 0.45, size=8.3, color=TEXT)
 add_rect(s, 0.70, 4.56, 9.95, 0.78, fill=RGBColor(0x0C, 0x1B, 0x27), line=LINE)
-add_text(s, "ADVISORY ONLY", 0.90, 4.73, 1.6, 0.2, size=8.2, color=AMBER, bold=True)
-add_text(s, "No crew assignment, SMS or incident-status mutation. The operator remains the decision-maker.",
-         2.15, 4.70, 8.25, 0.28, size=9.2, color=RGBColor(0xD7, 0xE2, 0xEE))
+add_text(s, "APPROVAL GATE", 0.90, 4.73, 1.7, 0.2, size=8.2, color=AMBER, bold=True)
+add_text(s, "One-time email link, SHA-256 hash only. Approve sends the crew; reject or expiry sets OVERRIDDEN.",
+         2.20, 4.70, 8.20, 0.28, size=9.0, color=RGBColor(0xD7, 0xE2, 0xEE))
 add_rect(s, 10.82, 1.78, 1.82, 3.56, fill=TEAL_DARK, line=RGBColor(0x1A, 0x5A, 0x54))
-add_text(s, "VERIFIED\nLOCAL RUN", 11.02, 1.98, 1.45, 0.55, size=8.0, color=TEAL, bold=True, line_spacing=0.95)
-add_text(s, "8", 11.02, 2.62, 1.0, 0.38, size=27, color=TEXT, bold=True)
-add_text(s, "trace nodes", 11.02, 3.02, 1.3, 0.18, size=7.2, color=MUTED)
-add_text(s, "CRITICAL", 11.02, 3.38, 1.3, 0.2, size=8.2, color=AMBER, bold=True)
-add_text(s, "immediate", 11.02, 3.58, 1.3, 0.18, size=7.4, color=MUTED)
-add_text(s, "7.8 / 10", 11.02, 3.88, 1.3, 0.28, size=13, color=TEXT, bold=True)
-add_text(s, "effective risk", 11.02, 4.18, 1.3, 0.18, size=7.2, color=MUTED)
-add_text(s, "dry-run alerts", 11.02, 4.48, 1.3, 0.18, size=7.2, color=MUTED)
-add_text(s, "5 runs recorded  ·  learning stores outcome samples; retraining is deferred.",
+add_text(s, "VERIFIED\nBUILD", 11.02, 1.98, 1.45, 0.55, size=8.0, color=TEAL, bold=True, line_spacing=0.95)
+add_text(s, "5", 11.02, 2.62, 1.0, 0.38, size=27, color=TEXT, bold=True)
+add_text(s, "agents in the graph", 11.02, 3.02, 1.45, 0.18, size=7.0, color=MUTED)
+add_text(s, "227", 11.02, 3.38, 1.2, 0.32, size=17, color=AMBER, bold=True)
+add_text(s, "evaluation cases", 11.02, 3.70, 1.45, 0.18, size=7.2, color=MUTED)
+add_text(s, "1.00", 11.02, 4.02, 1.2, 0.28, size=15, color=TEXT, bold=True)
+add_text(s, "all metrics", 11.02, 4.32, 1.3, 0.18, size=7.2, color=MUTED)
+add_text(s, "5 agent runs recorded  ·  no dispatch without operator approval.",
          0.72, 5.55, 10.0, 0.24, size=8.3, color=DIM)
-add_notes(s, "Walk the eight nodes. The verified run produced a trace with eight nodes, a CRITICAL/immediate recommendation, 7.8/10 effective risk and dry-run notifications. No crew, SMS or status changed. The learning node stores outcome samples; model retraining is a separate offline job.")
+add_notes(s, "Walk the five agents: Sentinel detects and scores risk, Evidence retrieves with seven-signal hybrid RAG, Planner selects resources and writes a guarded brief, Approval emails the operator a one-time link, and Operations builds the dry-run notification plan and lifecycle guidance. After Planner a conditional edge sends LOW/MODERATE runs straight to Operations and HIGH/CRITICAL runs through Approval. The link token is stored only as a SHA-256 hash. Approve sets DISPATCHED and sends the crew; reject or expiry sets OVERRIDDEN. Node refuses internal dispatch without an approved record. The 227-case offline evaluation scores 1.00 on every metric.")
 
 
 # 13 — honest data ledger

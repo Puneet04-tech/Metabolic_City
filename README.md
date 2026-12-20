@@ -1,10 +1,10 @@
-# Metabolic City AI - Urban Intelligence Platform
+# Metabolic City — Human-in-the-Loop Multi-Agent Urban Intelligence Platform
 
 [![CI](https://github.com/Puneet04-tech/Metabolic_City/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Puneet04-tech/Metabolic_City/actions/workflows/ci.yml)
 
-A software-first urban intelligence command system for municipal operations, field survey management, and real-time incident response. Built for Bhopal, Indore, and Sehore in Madhya Pradesh, India.
+A software-first urban intelligence command system for municipal operations, field survey management, and real-time incident response. Built for Bhopal, Indore, and Sehore in Madhya Pradesh, India. AI agents are advisory: field dispatch always needs explicit operator approval.
 
-**Current implementation:** 18 November 2026 — Cloudflare Workers AI, MongoDB change-stream realtime, live data-quality provenance, reader text sizes and a landing page that describes only what this build actually runs.
+**Current implementation:** 20 December 2026 — five-agent LangGraph loop with email approval, one-time approval tokens stored as SHA-256 hashes, a mandatory operator approval gate, a 227-case offline evaluation suite, a local HTTP latency benchmark, and a green GitHub Actions CI pipeline. Cloudflare Workers AI, MongoDB change-stream realtime, live data-quality provenance, reader text sizes and a landing page that describes only what this build actually runs.
 
 ## 🎯 Project Overview
 
@@ -17,9 +17,13 @@ Metabolic City AI is an integrated platform that enables:
 - **Live H3 Telemetry** - Weather, terrain, TomTom traffic and citizen events mapped to resolution-8 cells; GTFS-RT is opt-in and currently dormant
 - **Live Data Quality** - Source counts, freshness, synthetic/simulated flags and interpolation distance exposed at `/v1/data-quality`
 - **Distributed WebSocket Streaming** - Multi-pod real-time updates across all connected server instances
-- **Async Telemetry Ingestion** - O(1) API response with background job processing
+- **Async Telemetry Ingestion** - Quick API response with background job processing
 - **Citizen QR Code Reporting** - Public QR code reporting system for community engagement
 - **H3 Spatiotemporal Intelligence** - Python/FastAPI service for cell memory, multi-resolution rollups, graph analytics, hybrid RAG and LangGraph agent orchestration
+- **Human-in-the-Loop Email Approval** - HIGH/CRITICAL plans go to the operator by email; approve dispatches, reject overrides, expired links close the incident
+- **Five-Agent LangGraph Workflow** - Sentinel, Evidence, Planner, Approval and Operations; LOW/MODERATE runs branch straight to Operations
+- **Offline Evaluation Suite** - 227 deterministic cases for risk bands, resource choice, approval routing, brief safety and retrieval recall@3
+- **CI and Latency Benchmark** - GitHub Actions runs backend, Python and frontend checks; a dependency-free script measures local HTTP latency
 
 ## ✅ Current Implementation
 
@@ -32,13 +36,13 @@ What is running today, and where each piece lives. Anything a screen claims can 
 | Console | React 18 + Vite | `frontend/` | Operator, field, admin, analytics and intelligence screens behind one sign-in; light/dark themes and three reader text sizes (`default`, `large`, `largest` via `data-text-scale`, scaled in type tokens only) |
 | API gateway | Node + Express | `backend/src/server.js` | The only browser-facing door: JWT sessions, role checks, audit logging, idempotency, rate limits, SSE stream, BullMQ jobs, pollers |
 | Intelligence | Python + FastAPI | `python-service/app/main.py` (`127.0.0.1:8001`) | Cell memory, multi-resolution H3 rollups, graph analytics, hybrid RAG, data-quality reporting, LangGraph agent workflow. Internal only; the gateway proxies it under `/api/v1/intelligence` |
-| Data store | MongoDB | `MONGO_URI` | Gateway collections (cells, telemetry, incidents, tasks, users, audit) plus intelligence collections (`cell_memories`, `knowledge_documents`, `agent_runs`) |
+| Data store | MongoDB | `MONGO_URI` | Gateway collections (cells, telemetry, incidents, tasks, users, audit, approval requests) plus intelligence collections (`cell_memories`, `knowledge_documents`, `agent_runs`, `evaluation_runs`) and the scheduler lease (`serviceleases`) |
 | Realtime | SSE + change streams | `/api/v1/stream/h3`, `/v1/realtime/status` | Gateway pushes cell updates to open consoles; the intelligence service follows the same collections through change streams and falls back to short polling on standalone MongoDB |
 | Collectors | Pollers + circuit breaker | `backend/src/services/pollers.js` | Weather, road speed, terrain, OSM and transit fetched on a schedule under a request budget; GTFS realtime stays opt-in |
 
 ### Background job ownership
 
-The web service is safe to scale out. A MongoDB lease in `serviceleases` gives the background jobs to one instance only. The leased jobs are weather and GTFS pollers, the data pipeline, escalation checks, alert expiry, and forecast verification and training. Other instances serve HTTP and wait. If the owner stops renewing, another instance takes the lease after the TTL (90 seconds by default, set with `SCHEDULER_LEASE_TTL_MS`) and the old owner stops its timers. This prevents duplicate SMS, emails, provider calls and pipeline writes.
+The web service is safe to scale out. A MongoDB lease in `serviceleases` gives the background jobs to one instance only. The leased jobs are weather and GTFS pollers, the data pipeline, escalation checks, alert expiry, the email approval expiry sweep, and forecast verification and training. Other instances serve HTTP and wait. If the owner stops renewing, another instance takes the lease after the TTL (90 seconds by default, set with `SCHEDULER_LEASE_TTL_MS`) and the old owner stops its timers. This prevents duplicate SMS, emails, provider calls and pipeline writes.
 
 `GET /health/live` checks only that the process is alive. `GET /health` and `/api/health` check MongoDB readiness and include the background job lease state, the pipeline state and the circuit breakers.
 
@@ -46,20 +50,46 @@ The web service is safe to scale out. A MongoDB lease in `serviceleases` gives t
 
 | Endpoint | Returns |
 |----------|---------|
-| `GET /health` | Service, database and realtime sync state |
+| `GET /health` | Service, database, realtime sync, agent list and provider state |
+| `GET /v1/realtime/status` | Change-stream sync state and last reconcile time |
+| `GET /v1/agent-actions/status` | Whether agent actions are advisory or armed, and the approval channel |
 | `GET /v1/overview` | Counts and latest snapshot for the intelligence layer |
 | `GET /v1/data-quality` | Source counts, freshness, synthetic/simulated flags, weather interpolation method and nearest-station distance |
 | `GET /v1/cells/{h3}/memory` | Stored score, incident and resource history for one cell |
 | `GET /v1/cells/{h3}/multi-resolution` | The cell aggregated at res 8, 6 and 4 by real parent membership |
 | `GET /v1/cells/{h3}/graph` | Neighbour graph, centrality, critical hub, cascade direction |
-| `GET /v1/cells/{h3}/retrieve` | Hybrid spatial + semantic + temporal retrieval over incidents and the playbook |
+| `GET /v1/cells/{h3}/retrieve` | Hybrid retrieval over incidents and the playbook on seven signals |
 | `GET /v1/cells/{h3}/intelligence` | The combined advisory payload, including `dataQuality` |
 | `GET /v1/cells/{h3}/agent-runs` | The last recorded workflow runs for the cell |
-| `POST /v1/cells/{h3}/agents`, `POST /v1/incidents/{id}/agents` | Runs the eight-node workflow: detect, risk, context, resources, communication, execution, escalation, learning |
+| `POST /v1/cells/{h3}/agents`, `POST /v1/incidents/{id}/agents` | Runs the five-agent workflow: Sentinel, Evidence, Planner, Approval, Operations |
 | `GET /v1/critical-hubs` | Cells whose risk can spread to neighbours |
 | `POST /v1/knowledge/rebuild`, `GET /v1/knowledge/stats` | Rebuild and inspect the retrieval corpus |
+| `GET /v1/evaluation/status`, `POST /v1/evaluation/run` | Latest stored 227-case offline evaluation, or a fresh run |
+| `GET /v1/forecast/status`, `POST /v1/forecast/train` | Forecast model diagnostics and training |
+| `GET /v1/env-check` | Boolean environment check; never returns secret values |
 
-The Python service runs a five-agent loop (Sentinel, Evidence, Planner, Approval, Operations) and records each run in `agent_runs`. The playbook is project-authored, so retrieval answers carry `isOfficial: false`. Field dispatch always requires human approval: for HIGH/CRITICAL events the Approval Agent emails the operator the plan and a one-time link. The operator approves from that link, then the Node backend sets the incident to `DISPATCHED`, assigns the crew and sends SMS and email to the crew. Agents never dispatch, send SMS or change incident status without that approval. The operator console decision flow still works in parallel.
+### Five-agent workflow
+
+The Python service runs a LangGraph graph with five roles in order: **Sentinel** (detect the signal), **Evidence** (retrieve similar incidents and playbooks), **Planner** (risk band, resources, grounded brief), **Approval** (email the operator) and **Operations** (dry-run notification plan and lifecycle update). Each run is recorded in `agent_runs` with per-step traces, `durationMs` and `agentCount`. After the Planner, a conditional edge sends LOW/MODERATE runs straight to Operations and sends HIGH/CRITICAL runs through the Approval Agent. The playbook is project-authored, so retrieval answers carry `isOfficial: false`.
+
+### Human-in-the-loop email approval
+
+1. A HIGH/CRITICAL run reaches the Approval Agent. It calls the Node internal endpoint `POST /api/v1/internal/agent-action` with action `approval-request`, signed with the shared `INTELLIGENCE_ACTION_KEY`.
+2. Node creates a `DETECTED` incident when needed, creates one `EmailApproval` record with status `pending`, stores only the SHA-256 hash of a random one-time token, and emails the plan to active operators through Brevo or Resend.
+3. The operator opens the emailed link. No login is needed because the token is the credential. The link opens a public HTML page with the plan, effective risk, resources, crew on standby and two buttons: **Approve and dispatch** and **Reject**. The token is masked in morgan request logs.
+4. The decision uses an atomic claim on the pending request. Approve sets the incident to `DISPATCHED`, assigns the crew and sends SMS and email to the crew. Reject sets the incident to `OVERRIDDEN` and sends nothing. A second use of the link returns 409.
+5. Links expire after `EMAIL_APPROVAL_TTL_MINUTES` (default 60). The link returns 410 after expiry, the open `DETECTED` incident is closed to `OVERRIDDEN`, and the leased background scheduler sweeps pending expired requests.
+6. Node refuses internal dispatch actions unless the incident has an approved email approval record. `render.yaml` keeps Python `INTELLIGENCE_AGENT_ACTIONS=false`, so agents stay advisory by policy. The operator console decision flow still works in parallel.
+
+The full set of environment values for this loop is in `RENDER_ENV_CHECKLIST.md` section 2.1.
+
+### Offline evaluation, CI and benchmarks
+
+- **Evaluation:** `python-service/app/evaluation.py` runs 227 deterministic cases with no network, database or API key: 101 risk band cases, 48 resource-selection scenarios (218 required items), 48 routing cases, 24 brief-guard cases and 6 labelled retrieval cases against a corpus of 9 incidents and 10 playbooks. Current local result: every metric is 1.00 and a single run takes about 15 ms. Retrieval recall is measured at k=3. The endpoint stores runs in `evaluation_runs`. The Node gateway exposes `GET /api/v1/intelligence/evaluation/status` and admin-only `POST /api/v1/intelligence/evaluation/run`.
+- **Retrieval scoring:** seven weighted signals (semantic, lexical, spatial, temporal, recency, city, outcome), a minimum score floor, per-cell diversification, playbook promotion and a brief guard that rejects an LLM brief which contradicts the computed priority or risk score. Vectors from another embedding model are not compared; they are counted as `modelMismatch` and trigger a rebuild.
+- **CI:** `.github/workflows/ci.yml` runs on pushes to `main` and pull requests. Backend job: unit tests plus integration tests against a MongoDB 7 service container. Python job: unittest discovery including evaluation checks. Frontend job: import case check, Vitest tests on Node 24 and production build. The first CI fix and the Linux import-case fix are recorded in `docs/reports/PORTFOLIO_METRICS.md`.
+- **Verified counts:** backend 136 unit tests and 2 integration tests, Python 75 tests, frontend 161 tests in 13 files. Current CI status is green: https://github.com/Puneet04-tech/Metabolic_City/actions/workflows/ci.yml
+- **Benchmark:** `backend/scripts/benchmark.mjs` uses built-in `fetch` only. On a local Windows run with empty temporary MongoDB: Node `/health` 3,288 req/s (p95 11.8 ms), Python `/health` 338 req/s (p95 92.3 ms), Python evaluation run 30.6 req/s at concurrency 10 (p95 438 ms). These cover health and evaluation endpoints only, not the full API or LLM calls. Full numbers and commands are in `docs/reports/PORTFOLIO_METRICS.md`.
 
 ### Navigation and content
 
@@ -77,13 +107,17 @@ The landing page copy lives in the `CAPABILITIES`, `PROCESS`, `SERVICES`, `ROLES
 - BullMQ + Redis for async telemetry processing (`src/workers/telemetryWorker.js`)
 - Helmet, CORS, rate limiting and express-validator middleware
 - Opossum circuit breaker and a per-service request budget around external APIs
-- Jest + Supertest for tests
+- Human approval service: one-time email tokens stored as SHA-256 hashes, atomic approve/reject claim, expiry sweep, HTML approval page, token masking in logs and a dispatch gate on internal actions (`src/services/emailApproval.js`, `src/routes/approval.js`, `src/models/EmailApproval.js`, `src/models/ServiceLease.js`)
+- Single-owner background scheduler lease (`src/services/backgroundScheduler.js`) for pollers, pipeline, escalation, alerts, forecast jobs and approval expiry
+- Jest + Supertest for tests; integration tests run against a local test database (`backend/tests/setup.js` forces `metabolic_city_test`)
 
 **Intelligence microservice:**
 - Python 3.11 + FastAPI (`python-service/app/`), served on `127.0.0.1:8001` and proxied by the Node gateway
 - h3, NetworkX, NumPy and PyMongo
-- LangGraph five-agent loop (Sentinel, Evidence, Planner, Approval, Operations) recorded in `agent_runs`; the Approval Agent emails the operator a one-time link that dispatches and changes status only after human approval
-- Hybrid retrieval: embeddings stored in MongoDB and scored with cosine similarity in the process, blended with spatial and temporal filters
+- LangGraph five-agent graph (Sentinel, Evidence, Planner, Approval, Operations) recorded in `agent_runs`; conditional branch after Planner skips Approval for LOW/MODERATE; Approval Agent requests an operator email with a one-time link
+- Hybrid retrieval: embeddings stored in MongoDB and scored with cosine similarity in the process, blended with six more signals: lexical, spatial, temporal, recency, city and outcome; results are filtered by a minimum score floor and diversified per cell
+- Brief guard: an LLM brief that states a different priority or a risk score more than 1.5 away from the computed value is replaced by the grounded deterministic template
+- Deterministic offline evaluation suite (`app/evaluation.py`, 227 cases) and stored `evaluation_runs`
 - Cloudflare Workers AI embeddings (`@cf/baai/bge-small-en-v1.5`) and briefs (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`)
 - Deterministic local hashed vectors and template briefs as the no-account fallback
 - MongoDB change streams for realtime memory/retrieval refresh, with polling fallback
@@ -95,10 +129,13 @@ The landing page copy lives in the `CAPABILITIES`, `PROCESS`, `SERVICES`, `ROLES
 - Radix UI primitives, Lucide icons and h3-js for geospatial work
 - CSS modules over design tokens (`src/styles/tokens.css`), checked by stylelint
 - Vitest + Testing Library + axe-core, with the jsdom test environment
+- `npm run lint:imports` checks exact file-name case for every relative import, so a Windows-only import cannot fail Linux CI
 
 **Development:**
 - Concurrently at the repository root runs the API and the Vite dev server together
-- Jest for the backend, Vitest for the frontend
+- Jest for the backend (136 unit tests, 2 integration tests), Vitest for the frontend (161 tests)
+- Python unittest discovery (75 tests, including the 227-case evaluation suite)
+- GitHub Actions CI in `.github/workflows/ci.yml`; frontend tests and build use Node 24 because `jsdom 30` needs Node ^22.22.2, ^24.15.0 or >=26
 - ES Modules throughout
 
 ### Project Structure
@@ -111,33 +148,39 @@ Metabolic_City/
 │   │   ├── middleware/             # auth, auditLog, idempotency, latencyMonitor, circuitBreaker
 │   │   ├── models/                 # User, TelemetryEvent, SpatialCell, Incident, Alert, CellLock,
 │   │   │                           # ConfigWeights, AuditLog, ForecastSnapshot, ApiUsage, TokenSession,
-│   │   │                           # RoadSegment, TerrainCell, DeadLetterMessage
+│   │   │                           # RoadSegment, TerrainCell, DeadLetterMessage, EmailApproval, ServiceLease
 │   │   ├── engine/
 │   │   │   ├── risk.js             # H3 normalization and deterministic scoring
 │   │   │   └── stream.js           # SSE broadcaster
 │   │   ├── routes/                 # auth, telemetry, stream, spatialCells, spatialAnalysis, alerts,
-│   │   │                           # incidents, field, admin, analytics, intelligence, qr, system
+│   │   │                           # incidents, field, admin, analytics, intelligence, internal, approval, qr, system
 │   │   ├── services/               # pollers and Open-Meteo/TomTom/terrain/transit fetchers, dataPipeline,
-│   │   │                           # alertService, escalation, actionSynthesizer, spatialAnalysis,
-│   │   │                           # streamManager, cacheService, sourceHealth, requestBudget, sms
+│   │   │                           # alertService, escalation, actionSynthesizer, spatialAnalysis, streamManager,
+│   │   │                           # cacheService, sourceHealth, requestBudget, sms, email, emailApproval,
+│   │   │                           # backgroundScheduler
 │   │   ├── queues/                 # jobQueue.js (BullMQ) and telemetryQueue.js
 │   │   ├── workers/telemetryWorker.js
 │   │   ├── utils/                  # transactions, dataConsistency, backupAutomation
 │   │   └── scripts/                # seedSyntheticTelemetry, purgeSimulatedTelemetry, migrateTrafficProvenance
-│   ├── tests/
+│   ├── scripts/benchmark.mjs       # dependency-free HTTP latency benchmark
+│   ├── tests/                      # unit and integration suites (integration uses local MongoDB)
 │   └── package.json
 ├── python-service/
 │   ├── app/
 │   │   ├── main.py              # FastAPI routes and internal API
 │   │   ├── memory_service.py    # H3 cell memory and predictive patterns
 │   │   ├── h3_service.py        # Multi-resolution rollups and graph analytics
-│   │   ├── rag_service.py       # Hybrid spatial/semantic/temporal retrieval
+│   │   ├── rag_service.py       # Seven-signal hybrid retrieval and brief guard
 │   │   ├── data_quality.py      # Live source counts, freshness and provenance
-│   │   ├── agents.py            # LangGraph incident-resolution workflow
+│   │   ├── agents.py            # Five-agent LangGraph workflow with conditional branch
+│   │   ├── autonomy.py          # Autonomous loop with cooldown and per-hour budget
+│   │   ├── backend_client.py    # Calls Node internal approval-request action
+│   │   ├── evaluation.py        # 227-case deterministic offline evaluation
 │   │   └── realtime.py          # Change-stream sync with polling fallback
 │   ├── requirements.txt
 │   └── README.md
 ├── frontend/
+│   ├── scripts/check-import-case.mjs # Exact-case check for relative imports
 │   ├── src/
 │   │   ├── App.jsx                # Routes, frames and role guards
 │   │   ├── RequireAuth.jsx        # Route protection component
@@ -151,7 +194,9 @@ Metabolic_City/
 │   │   └── styles/                # tokens.css and global styles
 │   ├── index.html
 │   └── package.json
+├── .github/workflows/ci.yml       # Backend, Python and frontend CI
 ├── docs/                          # architecture, backend, frontend, features, reports
+│   └── reports/PORTFOLIO_METRICS.md # Verified tests, evaluation, benchmark, CI history
 ├── wiki/modules/                  # Per-feature notes
 ├── monitoring/                    # Cloud monitoring policy
 ├── metabolic_city_documents/      # PRD, TRD, implementation plan, survey blueprint
@@ -235,8 +280,9 @@ Metabolic_City/
 
 ### Prerequisites
 
-- Node.js 18+
-- MongoDB Atlas account (with TLS enabled)
+- Node.js 20+ for the backend; **Node 24 recommended** for frontend tests and build (`jsdom 30` needs Node ^22.22.2, ^24.15.0 or >=26)
+- Python 3.11+ with `pip` for the intelligence service
+- MongoDB Atlas account (with TLS enabled) or local MongoDB 7/8 for integration tests
 - Git
 - Redis 6+ is optional; it is only needed for multi-instance Socket.IO
 
@@ -255,7 +301,27 @@ npm run build --prefix frontend
 cd backend && npm install
 ```
 
-3. **Configure environment variables**
+3. **Set up the Python service**
+
+```bash
+cd python-service
+python -m venv .venv
+# Windows: .venv/Scripts/pip install -r requirements.txt
+# macOS/Linux: .venv/bin/pip install -r requirements.txt
+cd ..
+```
+
+Copy `python-service/.env.example` to `python-service/.env` and set at least `MONGO_URI`, `MONGODB_DB_NAME`, the Cloudflare values (or use `INTELLIGENCE_EMBEDDING_PROVIDER=local` and `INTELLIGENCE_BRIEF_PROVIDER=auto` for the offline fallback) and the approval values below. Keep `INTELLIGENCE_AGENT_ACTIONS=false`; agents must stay advisory.
+
+```env
+INTELLIGENCE_AGENT_ACTIONS=false
+INTELLIGENCE_EMAIL_APPROVAL_ENABLED=true
+INTELLIGENCE_EMAIL_APPROVAL_MIN_SEVERITY=HIGH
+INTELLIGENCE_BACKEND_URL=http://127.0.0.1:5000
+INTELLIGENCE_ACTION_KEY=<same value as the Node service>
+```
+
+4. **Configure environment variables**
 
 Copy `.env.example` to `backend/.env` and configure:
 
@@ -293,6 +359,11 @@ EMAIL_PROVIDER=brevo
 EMAIL_API_KEY=
 EMAIL_FROM=alerts@your-verified-sender.com
 EMAIL_FROM_NAME=Metabolic City
+# Operator approval email: link lifetime in minutes and optional public base URL
+EMAIL_APPROVAL_TTL_MINUTES=60
+EMAIL_APPROVAL_BASE_URL=
+# Shared secret with the Python service for internal agent actions
+INTELLIGENCE_ACTION_KEY=<same value as python-service/.env>
 # Staff registration code. Every staff sign-up (operator, administrator and
 # field crew) must supply it. Leave it empty to close staff registration
 # entirely. SIGNUP_FIELD_CREW_CODE optionally overrides it for field crews.
@@ -323,17 +394,25 @@ CLOUDFLARE_ACCOUNT_ID=your-account-id
 CLOUDFLARE_API_TOKEN=your-workers-ai-token
 ```
 
-4. **Generate JWT Secret**
+5. **Generate JWT Secret**
 ```bash
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-5. **Start development servers**
+6. **Start development servers**
+
+Start the Python service (internal, port 8001), then the Node backend and Vite frontend:
+
 ```bash
+# terminal 1
+cd python-service
+.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+
+# terminal 2 (repository root)
 npm run dev
 ```
 
-This starts both backend (port 5000) and frontend (port 5173) concurrently.
+This starts both backend (port 5000) and frontend (port 5173) concurrently. `RENDER_ENV_CHECKLIST.md` lists the complete value set for both services.
 
 ### Available Scripts
 
@@ -356,7 +435,9 @@ In `frontend/`:
 - `npm run dev` - Vite dev server on `http://localhost:5173`
 - `npm run build` - Production bundle
 - `npm test` / `npm run test:watch` - Vitest suites
-- `npm run lint` - stylelint plus the design-token and colour check (`scripts/check-style.cjs`)
+- `npm run lint` - stylelint, the design-token and colour check (`scripts/check-style.cjs`) and the exact-case import check (`scripts/check-import-case.mjs`)
+- `npm run lint:imports` - exact-case import check only (catches Linux-only path failures)
+- Node 24 is recommended for the frontend; `jsdom 30` requires Node ^22.22.2, ^24.15.0 or >=26
 
 In `python-service/` (use `.venv/Scripts/python.exe` on Windows):
 
@@ -462,11 +543,35 @@ Administrator-only endpoint for system status.
 
 ### Health Check
 
-#### GET `/health`
-System health check with performance metrics and circuit breaker status.
+#### GET `/health/live`
+Liveness check only; it does not touch the database. `GET /health` and `/api/health` check MongoDB readiness and include scheduler lease, pipeline and circuit breaker state.
 
-#### GET `/api/health`
-API health check with MongoDB, Redis, and service status.
+#### GET `/api/v1/intelligence/evaluation/status`
+Latest stored 227-case offline evaluation, or a fresh run when none is stored.
+
+#### POST `/api/v1/intelligence/evaluation/run`
+Admin-only. Runs and stores the offline evaluation (`evaluation_runs`).
+
+#### GET `/api/v1/intelligence/cells/:h3Index/agent-runs`
+Recent five-agent workflow runs for a cell.
+
+#### POST `/api/v1/intelligence/cells/:h3Index/agents`
+Run the five-agent workflow for a cell (HIGH/CRITICAL runs call the operator approval email path).
+
+### Email Approval API
+
+The approval page is public because the one-time token is the credential.
+
+```text
+GET  /api/v1/approval/:token          HTML approval page with plan summary
+POST /api/v1/approval/:token/decide   form body decision=approve|reject
+```
+
+Approve sets the incident to `DISPATCHED`, assigns the crew and sends SMS/email to the crew. Reject sets it to `OVERRIDDEN`. A used link returns 409; an expired link returns 410 and closes the open incident. The stored record keeps only the SHA-256 token hash, and the token is masked in request logs.
+
+### Intelligence API (Node gateway, JWT required)
+
+The gateway proxies the Python service under `/api/v1/intelligence`: `health`, `realtime/status`, `overview`, `data-quality`, `critical-hubs`, `cells/:h3Index/intelligence`, `memory`, `multi-resolution`, `graph`, `retrieve`, `agent-runs`, `POST cells/:h3Index/agents`, `POST incidents/:incidentId/agents`, `knowledge/stats`, admin-only `knowledge/rebuild`, `forecast/status`, `evaluation/status` and admin-only `evaluation/run`. Internal calls from Python use `POST /api/v1/internal/agent-action` with the shared `INTELLIGENCE_ACTION_KEY`.
 
 ## 🎨 Frontend Routes
 
@@ -478,7 +583,7 @@ API health check with MongoDB, Redis, and service status.
 - `/field` - Field crew task management and offline sync
 - `/admin` - Administrative controls and risk weight management
 - `/analytics` - Analytics over a selected range: incidents in range, alert mix and audit trail
-- `/intelligence` - H3 intelligence: cell memory, multi-resolution rollups, propagation graph, grounded evidence, agent runs and live data quality
+- `/intelligence` - H3 intelligence: cell memory, multi-resolution rollups, propagation graph, grounded evidence, five-agent runs with email approval status, and live data quality
 - `/field/tasks/:id` - Single field task with its lifecycle stepper
 - `/citizen-report` - Citizen QR code reporting interface
 - `/unauthorized` - Role guard fallback
@@ -521,6 +626,17 @@ Current schema includes:
 - H3 cell updates and risk scoring
 - Dead Letter Queue integration for failed processing
 
+**EmailApproval Model:**
+- One record per operator approval request: cell, city, incident, run, proposal summary, crew, recipient emails
+- `tokenHash` (SHA-256 only, unique), status (`pending`, `approved`, `rejected`, `expired`, `failed`, `superseded`), `expiresAt`, decision fields and dispatch result
+- Expiry index on `h3Index`, `status`, `expiresAt`
+
+**ServiceLease Model:**
+- Single-owner background job lease: `key`, `holderId`, `acquiredAt`, `expiresAt` with a TTL index
+
+**Evaluation runs:**
+- Stored in `evaluation_runs` with suite version, case counts, metrics, thresholds, pass flag and latency breakdown
+
 ## 📝 Project Documentation
 
 Detailed documentation available in `metabolic_city_documents/`:
@@ -536,49 +652,60 @@ Detailed documentation available in `metabolic_city_documents/`:
 
 ### Production Deployment
 
-#### Render (Backend)
+#### Render (both services, one blueprint)
 
-Create a **Web Service** using `render.yaml`. Render reads the configuration, runs `npm ci` in `backend/`, starts `npm start`, and checks `/health`.
+`render.yaml` defines two Render web services and both auto-deploy from `main`:
 
-**Environment Variables to Set in Render Dashboard:**
+| Service | Runtime | Purpose | Live URL |
+|---|---|---|---|
+| `metabolic-city-intelligence` | Python + FastAPI | Intelligence API, five-agent loop, evaluation | `https://metabolic-city-intelligence.onrender.com` |
+| `metabolic-city-api` | Node + Express | API gateway **and** the built React frontend on the same origin | `https://metabolic-city.onrender.com` |
 
-| Key | Value | Notes |
-|-----|-------|-------|
-| `NODE_ENV` | `production` | Already set in `render.yaml` |
-| `MONGO_URI` | Your MongoDB Atlas connection string | Must include TLS/SSL and auth source |
-| `MONGODB_DB_NAME` | `metabolic_city` | Database name |
-| `JWT_SECRET` | 32+ character random string | Generate with Node.js crypto |
-| `CORS_ORIGINS` | `https://your-vercel-domain.vercel.app` | Update after Vercel deployment |
-| `REDIS_ENABLED` | `true` | Required for distributed WebSocket |
-| `REDIS_URL` | Your Redis connection URL | e.g., `redis://your-redis-url` |
-| `INTELLIGENCE_SERVICE_URL` | Internal Python service URL | e.g., `http://127.0.0.1:8001` |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID | Required only for hosted embeddings/briefs |
-| `CLOUDFLARE_API_TOKEN` | Workers AI token | Required only for hosted embeddings/briefs |
+The Node build command builds `frontend/` and installs `backend/`; `VITE_API_URL=/api` makes the SPA call the same host. Health checks use `/health`.
 
-**Optional:** Twilio, OpenWeather, GTFS-RT keys and Cloudflare Workers AI credentials. Without Cloudflare credentials the Python service uses deterministic local fallbacks; no OpenAI key is required.
+Use **Render Dashboard -> New -> Blueprint** and connect the repo. The Node service does not need a separate Vercel deploy; a Vercel frontend is optional and needs `VITE_API_URL` and `CORS_ORIGINS` updated.
 
-#### Vercel (Frontend)
+**Key environment values** (full list and exact values: `RENDER_ENV_CHECKLIST.md`):
 
-Create a Vercel project with `frontend/` as the Root Directory. Vercel auto-detects Vite.
+| Key | Service | Value / notes |
+|-----|---------|---------------|
+| `MONGO_URI`, `MONGODB_DB_NAME` | Both | Atlas connection string; database `metabolic_city` |
+| `JWT_SECRET` | Node | 32+ character random string |
+| `CORS_ORIGINS`, `FRONTEND_URL` | Node | `https://metabolic-city.onrender.com` |
+| `INTELLIGENCE_SERVICE_URL` | Node | `https://metabolic-city-intelligence.onrender.com` |
+| `INTELLIGENCE_BACKEND_URL` | Python | `https://metabolic-city.onrender.com` (must not be localhost) |
+| `INTELLIGENCE_ACTION_KEY` | Both | Same self-generated secret on both services |
+| `INTELLIGENCE_AGENT_ACTIONS` | Python | `false` in `render.yaml`; agents stay advisory |
+| `INTELLIGENCE_EMAIL_APPROVAL_ENABLED` | Python | `true`; HIGH/CRITICAL plans go to operator email |
+| `INTELLIGENCE_EMAIL_APPROVAL_MIN_SEVERITY` | Python | `HIGH` |
+| `EMAIL_PROVIDER` | Node | `brevo` or `resend` (HTTPS API; Render free blocks SMTP) |
+| `EMAIL_API_KEY`, `EMAIL_FROM` | Node | Provider secret and verified sender; required for real mail |
+| `EMAIL_APPROVAL_TTL_MINUTES` | Node | `60` |
+| `EMAIL_APPROVAL_BASE_URL` | Node | Optional; defaults to the Node public URL |
+| `SIGNUP_STAFF_CODE`, `SIGNUP_FIELD_CREW_CODE` | Node | Private staff sign-up codes |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Python | Workers AI embeddings and briefs; local hashed vectors and template briefs fall back when absent |
+| `REDIS_ENABLED` | Node | `false` in `render.yaml`; set `true` with `REDIS_URL` only for multi-instance Socket.IO |
+| `SCHEDULER_LEASE_TTL_MS` | Node | Optional; background job lease TTL, default 90000 ms |
 
-**Environment Variable:**
+**Optional:** Twilio, Textbee/Textbelt, OpenWeather, TomTom and GTFS-RT keys. Without Cloudflare credentials the Python service uses deterministic local fallbacks; no OpenAI key is required.
 
-| Key | Value |
-|-----|-------|
-| `VITE_API_URL` | `https://your-render-service.onrender.com/api` |
+#### Vercel (optional frontend host)
+
+If you do not use the frontend served by the Node Render service, create a Vercel project with `frontend/` as the Root Directory and set `VITE_API_URL=https://metabolic-city.onrender.com/api`. Then add the Vercel URL to `CORS_ORIGINS` on the Node service.
 
 ### Deployment Checklist
 
-1. ✅ Deploy backend to Render first
-2. ✅ Set required environment variables in Render dashboard
-3. ✅ Deploy frontend to Vercel
-4. ✅ Set `VITE_API_URL` in Vercel dashboard
-5. ✅ Update Render's `CORS_ORIGINS` to Vercel URL
-6. ✅ Configure Redis for distributed WebSocket
-7. ✅ Test health endpoints
-8. ✅ Create initial admin and operator accounts
-9. ✅ Run synthetic seed in non-production database
-10. ✅ Configure monitoring and alerts
+1. ✅ Deploy `metabolic-city-intelligence` first, then `metabolic-city-api` from `render.yaml`
+2. ✅ Set all required values from `RENDER_ENV_CHECKLIST.md`, including section 2.1 for email approval
+3. ✅ Set the same `INTELLIGENCE_ACTION_KEY` on both services; keep `INTELLIGENCE_AGENT_ACTIONS=false`
+4. ✅ Configure `EMAIL_API_KEY` and a verified `EMAIL_FROM` sender; without them no approval email is sent and no dispatch happens
+5. ✅ Keep `CORS_ORIGINS` and `FRONTEND_URL` equal to the public Node URL
+6. ✅ Redis is optional; enable it only for multi-instance Socket.IO
+7. ✅ Test `GET /health` on both services, `GET /health/live` and `GET /api/v1/system/env-check`
+8. ✅ Create the initial admin and operator accounts with the staff sign-up code
+9. ✅ Run the synthetic seed only in a non-production database
+10. ✅ Test one HIGH/CRITICAL run: operator gets the email, clicks **Approve and dispatch**, incident becomes `DISPATCHED` and the crew gets SMS and email
+11. ✅ Configure monitoring and alerts; remember Render free services sleep while idle
 
 ### Running Locally
 
@@ -610,6 +737,11 @@ npm run dev  # Starts both backend and frontend
 - **Idempotency:** Safe retry of operations
 - **Circuit Breakers:** External API failure protection
 - **Error Handling:** Centralized error handler without internal leakage
+- **Approval Tokens:** Random one-time token; only its SHA-256 hash is stored, the token is masked in request logs, links expire and replay returns 409
+- **Human Approval Gate:** Node internal dispatch refuses incidents without an approved email approval; Python `INTELLIGENCE_AGENT_ACTIONS=false` in `render.yaml`
+- **Single Scheduler Owner:** MongoDB lease stops duplicate SMS, email and provider calls across instances
+- **Staff Sign-up and Login Controls:** Private staff sign-up codes and login lockout after repeated failures
+- **Environment Check:** Boolean checks for both services; secret values are never returned
 - **Dependency Management:** Regular security updates
 
 ## 🤝 Contributing
@@ -638,8 +770,10 @@ For technical support or questions:
 
 ---
 
-**Metabolic City AI v2.0.0**  
-System Engine - MongoDB Atlas Session Cluster  
-Distributed WebSocket - BullMQ Background Processing  
-Optimized for Production Deployment  
-**Latest Update:** 2026-10-22
+**Metabolic City AI**
+
+Human-in-the-Loop Multi-Agent Urban Intelligence Platform
+
+Five-Agent Advisory Loop · Email Approval Gate · Offline Evaluation · Verified CI
+
+**Latest Update:** 2026-12-20

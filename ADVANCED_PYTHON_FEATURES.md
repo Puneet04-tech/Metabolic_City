@@ -1,15 +1,21 @@
 # Advanced Python Features - AI-Orchestrated Incident Resolution System
 
-> **Implementation status (11 November 2026):** this document began as a
-> design exploration. The described features now exist in `python-service/`:
-> cell memory, multi-resolution H3, graph analytics, hybrid RAG and the
-> eight-node LangGraph workflow. The hosted AI provider is **Cloudflare
-> Workers AI**, not OpenAI, and vectors live in MongoDB
+> **Implementation status (20 December 2026):** this document began as a
+> design exploration. The current implementation in `python-service/` has cell
+> memory, multi-resolution H3, graph analytics, seven-signal hybrid RAG and a
+> **five-agent LangGraph workflow** (Sentinel, Evidence, Planner, Approval,
+> Operations) with a conditional branch after Planner and a mandatory
+> human-in-the-loop email approval gate. A 227-case deterministic offline
+> evaluation suite covers risk bands, resources, routing, brief safety and
+> retrieval, and checks run in GitHub Actions CI. The hosted AI provider is
+> **Cloudflare Workers AI**, not OpenAI, and vectors live in MongoDB
 > (`knowledge_documents`), not Pinecone or Weaviate. Deterministic local
 > hashed vectors and template briefs remain the no-credential fallback.
-> Playbooks are project-authored (`isOfficial: false`) and agent runs are
-> advisory/dry-run. Code snippets below that still name OpenAI or Pinecone are
-> historical design sketches, not the current implementation.
+> Playbooks are project-authored (`isOfficial: false`) and agents stay
+> advisory. Code snippets below that name OpenAI, Pinecone, eight nodes or
+> execution/escalation/learning agents are historical design sketches; the
+> current graph is described in the section **Current implementation: five
+> agents and a human approval gate** below.
 
 ## 🧠 Overview
 
@@ -360,118 +366,39 @@ def communication_agent(state):
     }
 ```
 
-#### Execution Agents
-```python
-# backend/src/agents/executionAgent.py
+### Current implementation: five agents and a human approval gate
 
-def execution_agent(state):
-    """
-    Tracks field crew progress
-    Monitors incident resolution
-    Detects deviations from plan
-    """
-    crew_id = state['assigned_crews'][0]['id']
-    progress = track_crew_progress(crew_id)
-    
-    if progress['deviation_detected']:
-        # Escalate if deviation is severe
-        escalate_incident(state['incident_id'], progress['deviation'])
-    
-    return {
-        **state,
-        'progress': progress,
-        'execution_complete': progress['status'] === 'resolved'
-    }
-```
+The old execution, escalation, learning and eight-node sketches above are
+superseded by the graph in `python-service/app/agents.py`. The current nodes are:
 
-#### Escalation Agent
-```python
-# backend/src/agents/escalationAgent.py
+| Node | Role |
+| --- | --- |
+| `sentinel_agent` | Detects the signal, category, severity and effective risk from the live cell, alert and forecast state |
+| `evidence_agent` | Retrieves incidents and playbooks with seven-signal hybrid RAG and reads cell memory |
+| `planner_agent` | Chooses resources, crews, urgency and a grounded brief with the brief guard |
+| `approval_agent` | For HIGH/CRITICAL, asks Node to email the operator a plan with a one-time approval link |
+| `operations_agent` | Builds the dry-run notification plan and records lifecycle guidance |
 
-def escalation_agent(state):
-    """
-    Monitors resolution progress
-    Auto-escalates if thresholds exceeded
-    Coordinates cross-jurisdiction support
-    """
-    progress = state['progress']
-    time_elapsed = datetime.now() - state['incident_detected_at']
-    
-    if time_elapsed > THRESHOLDS[state['severity']] or progress['stuck']:
-        escalate_to_jurisdiction(state['incident_id'])
-        request_backup_resources(state['location'])
-    
-    return {
-        **state,
-        'escalation_complete': True
-    }
-```
+Graph flow: Sentinel -> Evidence -> Planner -> conditional edge. LOW/MODERATE go
+straight to Operations. HIGH/CRITICAL go through Approval and then Operations.
+The Approval Agent never dispatches. Node creates a `DETECTED` incident and an
+`EmailApproval` record, stores only the SHA-256 token hash, and emails the
+operator. Approve from the emailed HTML page sets `DISPATCHED`, assigns a crew
+and notifies the crew by SMS and email. Reject sets `OVERRIDDEN`. Used links
+return 409; expired links return 410 and the leased expiry sweep closes the
+open incident. Node refuses internal dispatch without an approved record, and
+`render.yaml` keeps `INTELLIGENCE_AGENT_ACTIONS=false`.
 
-#### Learning Agent
-```python
-# backend/src/agents/learningAgent.py
+### Offline evaluation
 
-def learning_agent(state):
-    """
-    Analyzes resolution outcomes
-    Updates cell memory
-    Improves future predictions
-    """
-    outcome = state['outcome']
-    cell_h3 = state['cell']['h3Index']
-    
-    # Update cell memory
-    update_cell_memory(cell_h3, {
-        incident_type: state['incident_type'],
-        resolution_time: state['resolution_time'],
-    outcome: outcome['success'],
-    resources_used: state['assigned_crews']
-    })
-    
-    # Improve prediction models
-    retrain_prediction_models([cell_h3])
-    
-    return {
-        **state,
-        'learning_complete': True
-    }
-```
-
-### LangGraph Orchestration
-
-```python
-# backend/src/graphs/incidentResolutionGraph.py
-from langgraph.graph import StateGraph, END
-
-# Define the graph
-workflow = StateGraph()
-workflow.add_node("detect_incident", detect_incident)
-workflow.add_node("risk_assessment", risk_assessment_agent)
-workflow.add_node("context_retrieval", context_retrieval_agent)
-workflow.add_node("resource_allocation", resource_allocation_agent)
-workflow.add_node("communication", communication_agent)
-workflow.add_node("execution", execution_agent)
-workflow.add_node("escalation", escalation_agent)
-workflow.add_node("learning", learning_agent)
-
-# Define edges
-workflow.add_edge("detect_incident", "risk_assessment")
-workflow.add_edge("risk_assessment", "context_retrieval")
-workflow.add_edge("context_retrieval", "resource_allocation")
-workflow.add_edge("resource_allocation", "communication")
-workflow.add_edge("communication", "execution")
-workflow.add_edge("execution", "escalation")
-workflow.add_edge("escalation", "learning")
-workflow.add_edge("learning", END)
-
-workflow.set_entry_point("detect_incident")
-```
-
-**Impact:**
-- Autonomous incident coordination
-- Reduced response time
-- Optimized resource usage
-- Continuous learning and improvement
+`python-service/app/evaluation.py` runs 227 deterministic cases: risk bands
+(101), resource choice (48 scenarios, 218 required items), routing (48), brief
+guard (24) and retrieval recall@3 (6). Every metric currently scores 1.00 in
+about 15 ms. `GET /v1/evaluation/status` returns the latest stored run and
+`POST /v1/evaluation/run` stores a new run in `evaluation_runs`. CI
+(`.github/workflows/ci.yml`) runs backend unit and integration tests, Python
+tests including this evaluation, frontend import case checks, Vitest tests and
+the production build.
 
 ---
 

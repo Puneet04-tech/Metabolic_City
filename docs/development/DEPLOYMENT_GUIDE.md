@@ -1,5 +1,7 @@
 # Metabolic City - Deployment Guide
 
+> **Superseded (20 December 2026).** This guide describes an older Vercel plus Render split. The current blueprint is `render.yaml`, with two Render services: `metabolic-city-intelligence` (Python) and `metabolic-city-api` (Node plus the built frontend on the same origin). Use `docs/development/DEPLOYMENT.md`, `README.md` and `RENDER_ENV_CHECKLIST.md` for current steps, including the mandatory email approval variables.
+
 This guide explains how to deploy the Metabolic City application with:
 - **Frontend:** Vercel
 - **Backend:** Render
