@@ -80,8 +80,7 @@ Run history:
 
 - Run 1 (`11da50b`): backend and Python jobs passed. Frontend tests failed because CI used Node 20, which `jsdom 30` does not support. Fixed by moving the frontend job to Node 24.
 - Run 2 (`6cd4519`): backend and Python jobs passed again. Frontend tests loaded two test files as 0 tests because Windows had hidden wrong-case imports (`components/field/...` and `components/admin/...` instead of `Field` and `Admin`). Fixed the import paths and added `npm run lint:imports`, which scans all relative imports for exact case on any operating system.
-- Run 3: see the badge and Actions page:
-  https://github.com/Puneet04-tech/Metabolic_City/actions/workflows/ci.yml
+- Run 3 (`23ef0c5`): all three jobs passed in 53 seconds. Backend, Python and frontend checks are green: https://github.com/Puneet04-tech/Metabolic_City/actions/runs/50598826251
 
 ## Demo flow for a supervisor (about 4 minutes)
 
