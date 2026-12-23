@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import ErrorBoundary from './ErrorBoundary';
 import RequireAuth from './RequireAuth';
@@ -41,6 +41,10 @@ const withFrame = (routeId, element) => <RouteFrame routeId={routeId}>{element}<
 
 export default function App() {
   const location = useLocation();
+
+  useEffect(() => {
+    if (!location.hash) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [location.pathname, location.hash]);
 
   return (
     <ErrorBoundary>

@@ -119,7 +119,9 @@ export function useLiveCells({ intervalMs = 600 } = {}) {
 
     (async () => {
       try {
-        const response = await apiRequest('/v1/alerts?status=OPEN,ACKNOWLEDGED&limit=30');
+        // Keep enough active alerts to match the summary count; the feed only
+        // renders the first four, but its headline must not show the API cap.
+        const response = await apiRequest('/v1/alerts?status=OPEN,ACKNOWLEDGED&limit=200');
         if (!cancelled && Array.isArray(response?.alerts)) setAlerts(response.alerts);
       } catch {
         /* the alert stream still works when the initial list is unavailable */

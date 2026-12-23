@@ -333,7 +333,7 @@
     padding: var(--space-2) var(--space-3) 0;
     border-right: 0;
     border-bottom: 1px solid var(--border);
-    background: var(--surface-scrim);
+    background: var(--surface-sunken);
   }
 
   .brand {

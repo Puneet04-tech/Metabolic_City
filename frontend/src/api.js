@@ -1,4 +1,12 @@
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const configuredApiUrl = String(import.meta.env.VITE_API_URL || '').trim();
+const localApiUrl = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(configuredApiUrl);
+// Production builds served by the Node service must use the same origin even
+// when VITE_API_URL is missing or still points at a developer machine.
+const fallbackApiUrl = import.meta.env.DEV ? 'http://localhost:5000/api' : '/api';
+const API_URL = (configuredApiUrl && !(import.meta.env.PROD && localApiUrl) ? configuredApiUrl : fallbackApiUrl).replace(
+  /\/+$/,
+  ''
+);
 
 const TOKEN_KEY = 'metabolic-city-token';
 const USER_KEY = 'metabolic-city-user';
