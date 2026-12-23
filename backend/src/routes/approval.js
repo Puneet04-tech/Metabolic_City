@@ -124,7 +124,7 @@ router.get('/:token', async (req, res, next) => {
     const body = `<h1>Operator approval</h1>
       <p><span class="badge">${escapeHtml(request.proposal?.severity || 'HIGH')}</span></p>
       ${summaryRows(request)}
-      <p>If you approve, the incident is marked approved by you, the crew is assigned, the status changes to <strong>DISPATCHED</strong>, and the crew gets the message by SMS and email.</p>
+      <p>If you approve, the incident is marked approved by you, the crew is assigned, the status changes to <strong>DISPATCHED</strong>, and the crew gets the message by email.</p>
       <form method="post" action="${action}">
         <label for="decision-note">Note for the audit record (optional)</label>
         <textarea id="decision-note" name="note" maxlength="500" rows="2" placeholder="Example: pump truck is already on the way"></textarea>
@@ -170,7 +170,6 @@ router.post('/:token/decide', decisionLimiter, async (req, res, next) => {
         <table>
           <tr><th>H3 cell</th><td>${escapeHtml(incident.h3Index || result.request?.h3Index)}</td></tr>
           <tr><th>Crew assigned</th><td>${escapeHtml(result.crew?.name || 'field crew')}</td></tr>
-          <tr><th>SMS to crew</th><td>${result.sms?.sent ? 'Sent' : `Not sent (${escapeHtml(result.sms?.reason || result.sms?.error || 'unavailable')})`}</td></tr>
           <tr><th>Email to crew</th><td>${result.email?.sent ? 'Sent' : `Not sent (${escapeHtml(result.email?.reason || result.email?.error || 'unavailable')})`}</td></tr>
         </table>
         ${result.request?.decisionNote ? `<p><strong>Operator note</strong></p><div class="message">${escapeHtml(result.request.decisionNote)}</div>` : ''}

@@ -565,7 +565,7 @@ its later-status statements:
 
 - **Agent workflow:** five agents (Sentinel, Evidence, Planner, Approval, Operations) with a conditional branch. LOW/MODERATE runs go to Operations; HIGH/CRITICAL runs go through the Approval Agent and operator email approval.
 - **Human approval gate:** one-time token stored as a SHA-256 hash only, token masked in morgan logs, atomic approve/reject, replay returns 409, expired links return 410 and close the open incident to `OVERRIDDEN`, leased expiry sweep, and a Node dispatch gate on internal agent actions.
-- **Verification:** offline evaluation (all metrics 1.00), backend 142 unit tests in 19 suites + 3 integration tests, Python 78 tests, frontend 165 tests in 14 files, local HTTP latency benchmark, and green CI runs for backend, Python and frontend.
+- **Verification:** offline evaluation (all metrics 1.00), backend 144 unit tests in 20 suites + 3 integration tests, Python 78 tests, frontend 165 tests in 14 files, local HTTP latency benchmark, and green CI runs for backend, Python and frontend.
 - **Fixes since November:** `SpatialCell` Mongoose 9 pre-validate hook, stale `spatialCells.test.js` removed, duplicate background jobs stopped by a MongoDB lease, brief guard against conflicting LLM priority/risk text, mismatched embedding-model vectors excluded from semantic scoring, admin dry-run preview now reads the API summary shape, short field wording gets RAG synonym expansion, and spatial roll-ups use the shared risk classifier with the active admin threshold.
 - **CI fixes:** frontend CI moved from Node 20 to Node 24 (`jsdom 30` needs Node 22.22+ or 24.15+); wrong-case test imports (`field`, `admin`) fixed and an exact-case import check (`npm run lint:imports`) added to CI.
 

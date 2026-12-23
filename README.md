@@ -78,7 +78,7 @@ The Python service runs a LangGraph graph with five roles in order: **Sentinel**
 1. A HIGH/CRITICAL run reaches the Approval Agent. It calls the Node internal endpoint `POST /api/v1/internal/agent-action` with action `approval-request`, signed with the shared `INTELLIGENCE_ACTION_KEY`.
 2. Node creates a `DETECTED` incident when needed, creates one `EmailApproval` record with status `pending`, stores only the SHA-256 hash of a random one-time token, and emails the plan to active operators through Brevo or Resend.
 3. The operator opens the emailed link. No login is needed because the token is the credential. The link opens a public HTML page with the plan, effective risk, resources, crew on standby, an optional note for the audit record and two buttons: **Approve and dispatch** and **Reject**. Approval pages send `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`. The token is masked in morgan request logs.
-4. The decision uses an atomic claim on the pending request. Approve sets the incident to `DISPATCHED`, assigns the crew and sends SMS and email to the crew. Reject sets the incident to `OVERRIDDEN` and sends nothing. The optional note is stored on the approval and in the audit record. A second use of the link returns 409. The decision endpoint allows 30 attempts per minute per IP.
+4. The decision uses an atomic claim on the pending request. Approve sets the incident to `DISPATCHED`, assigns the crew and sends an email to the crew. Reject sets the incident to `OVERRIDDEN` and sends nothing. The optional note is stored on the approval and in the audit record. A second use of the link returns 409. The decision endpoint allows 30 attempts per minute per IP.
 5. Links expire after `EMAIL_APPROVAL_TTL_MINUTES` (default 60). The link returns 410 after expiry, the open `DETECTED` incident is closed to `OVERRIDDEN`, and the leased background scheduler sweeps pending expired requests.
 6. Node refuses internal dispatch actions unless the incident has an approved email approval record. `render.yaml` keeps Python `INTELLIGENCE_AGENT_ACTIONS=false`, so agents stay advisory by policy. The operator console decision flow still works in parallel.
 7. Operators see pending HIGH/CRITICAL approvals in the console through `GET /api/v1/approval/requests`. The response hides token hashes and recipient emails and shows the time left; the one-time link stays only in the email.
@@ -90,7 +90,7 @@ The full set of environment values for this loop is in `RENDER_ENV_CHECKLIST.md`
 - **Evaluation:** `python-service/app/evaluation.py` runs 233 deterministic cases with no network, database or API key: 101 risk band cases, 48 resource-selection scenarios (218 required items), 48 routing cases, 24 brief-guard cases and 12 labelled retrieval cases (including six paraphrases) against a corpus of 9 incidents and 10 playbooks. Current local result: every metric is 1.00 and a single run takes about 15 ms. Retrieval recall is measured at k=3. The endpoint stores runs in `evaluation_runs`. The Node gateway exposes `GET /api/v1/intelligence/evaluation/status` and admin-only `POST /api/v1/intelligence/evaluation/run`.
 - **Retrieval scoring:** seven weighted signals (semantic, lexical, spatial, temporal, recency, city, outcome), query expansion with domain synonyms for short field wording, a minimum score floor, per-cell diversification, playbook promotion and a brief guard that rejects an LLM brief which contradicts the computed priority or risk score. Vectors from another embedding model are not compared; they are counted as `modelMismatch` and trigger a rebuild.
 - **CI:** `.github/workflows/ci.yml` runs on pushes to `main` and pull requests. Backend job: unit tests plus integration tests against a MongoDB 7 service container. Python job: compile check, unittest discovery and evaluation checks. Frontend job: import case check, Vitest tests on Node 24 and production build. The first CI fix and the Linux import-case fix are recorded in `docs/reports/PORTFOLIO_METRICS.md`.
-- **Verified counts:** backend 19 unit suites with 142 tests, 3 integration tests, Python 78 tests, frontend 165 tests in 14 files. Current CI status is green: https://github.com/Puneet04-tech/Metabolic_City/actions/workflows/ci.yml
+- **Verified counts:** backend 20 unit suites with 144 tests, 3 integration tests, Python 78 tests, frontend 165 tests in 14 files. Current CI status is green: https://github.com/Puneet04-tech/Metabolic_City/actions/workflows/ci.yml
 - **Benchmark:** `backend/scripts/benchmark.mjs` uses built-in `fetch` only. On a local Windows run with empty temporary MongoDB: Node `/health` 3,288 req/s (p95 11.8 ms), Python `/health` 338 req/s (p95 92.3 ms), Python evaluation run 30.6 req/s at concurrency 10 (p95 438 ms). These cover health and evaluation endpoints only, not the full API or LLM calls. Full numbers and commands are in `docs/reports/PORTFOLIO_METRICS.md`.
 
 ### Navigation and content
@@ -135,7 +135,7 @@ The landing page copy lives in the `CAPABILITIES`, `PROCESS`, `SERVICES`, `ROLES
 
 **Development:**
 - Concurrently at the repository root runs the API and the Vite dev server together
-- Jest for the backend (142 unit tests in 19 suites, 3 integration tests), Vitest for the frontend (165 tests)
+- Jest for the backend (144 unit tests in 20 suites, 3 integration tests), Vitest for the frontend (165 tests)
 - Python unittest discovery (78 tests, including the 233-case evaluation suite)
 - GitHub Actions CI in `.github/workflows/ci.yml`; frontend tests and build use Node 24 because `jsdom 30` needs Node ^22.22.2, ^24.15.0 or >=26
 - ES Modules throughout
@@ -363,7 +363,7 @@ EMAIL_FROM=alerts@your-verified-sender.com
 EMAIL_FROM_NAME=Metabolic City
 # Operator approval email: link lifetime in minutes and optional public base URL
 EMAIL_APPROVAL_TTL_MINUTES=60
-EMAIL_APPROVAL_BASE_URL=
+EMAIL_APPROVAL_BASE_URL=https://metabolic-city.onrender.com
 # Shared secret with the Python service for internal agent actions
 INTELLIGENCE_ACTION_KEY=<same value as python-service/.env>
 # Staff registration code. Every staff sign-up (operator, administrator and
@@ -373,16 +373,9 @@ SIGNUP_STAFF_CODE=
 SIGNUP_FIELD_CREW_CODE=
 LOGIN_MAX_FAILURES=8
 LOGIN_LOCK_MINUTES=15
-# SMS alerts: SMS_PROVIDER=twilio | textbelt | textbee
-# textbee free plan: 300 msgs/month (50/day) via your own Android phone.
-# textbelt with no TEXTBELT_API_KEY uses the free public key (1 free SMS/day).
-SMS_PROVIDER=textbee
-TEXTBEE_API_KEY=
-TEXTBEE_DEVICE_ID=
-TEXTBELT_API_KEY=
-TWILIO_ACCOUNT_SID=your-twilio-account-sid
-TWILIO_AUTH_TOKEN=your-twilio-auth-token
-TWILIO_FROM_NUMBER=your-twilio-phone-number
+# Mail only: SMS stays off. Set a gateway name only if you later add SMS.
+# SMS_PROVIDER=textbee | textbelt | twilio
+SMS_PROVIDER=none
 
 # Optional integrations
 OPENWEATHER_API_KEY=your-openweather-key
@@ -708,7 +701,7 @@ If you do not use the frontend served by the Node Render service, create a Verce
 7. ✅ Test `GET /health` on both services, `GET /health/live` and `GET /api/v1/system/env-check`
 8. ✅ Create the initial admin and operator accounts with the staff sign-up code
 9. ✅ Run the synthetic seed only in a non-production database
-10. ✅ Test one HIGH/CRITICAL run: operator gets the email, clicks **Approve and dispatch**, incident becomes `DISPATCHED` and the crew gets SMS and email
+10. ✅ Test one HIGH/CRITICAL run: operator gets the email, clicks **Approve and dispatch**, incident becomes `DISPATCHED` and the crew gets the email
 11. ✅ Configure monitoring and alerts; remember Render free services sleep while idle
 
 ### Running Locally

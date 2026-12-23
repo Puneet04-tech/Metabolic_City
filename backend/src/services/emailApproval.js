@@ -162,7 +162,7 @@ export function buildApprovalEmail({ proposal, cell, operatorName, link, expires
     'If you approve, the system:',
     '1. Marks the incident approved by you.',
     '2. Assigns the crew and changes the status to DISPATCHED.',
-    '3. Sends the dispatch message to the crew by SMS and email.',
+    '3. Sends the dispatch message to the crew by email.',
     '',
     'If you reject, the incident is overridden and nothing is sent.',
     `This link works once and expires at ${expires}.`,

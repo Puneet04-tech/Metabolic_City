@@ -8,8 +8,15 @@ This checklist covers both Render services:
 There are three kinds of values:
 
 1. **Provider credential**: copy from an external dashboard. Examples: MongoDB Atlas, Cloudflare, TomTom.
-2. **Project URL or fixed config**: use the exact value given below.
+2. **Project URL or fixed config**: use the exact value given below. Most fixed values are already written in `render.yaml`.
 3. **Self-generated secret or code**: create it yourself. No external account is needed.
+
+`render.yaml` sets all fixed production values. Render asks for these secrets only:
+
+- Node: `MONGO_URI`, `JWT_SECRET`, `INTELLIGENCE_ACTION_KEY`, `EMAIL_API_KEY`, `EMAIL_FROM`, `SIGNUP_STAFF_CODE`, `SIGNUP_FIELD_CREW_CODE`, and optional `TOMTOM_API_KEY`.
+- Python: `MONGO_URI`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and `INTELLIGENCE_ACTION_KEY`.
+
+Use the same `MONGO_URI` on both services. Use the same `INTELLIGENCE_ACTION_KEY` on both services. SMS is disabled (`SMS_PROVIDER=none`), so no text gateway keys are needed.
 
 Do not paste secret values into code or chat. Put values in Render Dashboard -> Service -> Environment.
 
@@ -59,7 +66,7 @@ This is the minimum set for the 5-agent loop and operator email approval.
 | `EMAIL_FROM` | Your verified sender email | Example `alerts@your-domain.com`. Required. |
 | `EMAIL_FROM_NAME` | `Metabolic City` | Already set in `render.yaml`. |
 | `EMAIL_APPROVAL_TTL_MINUTES` | `60` | Already set in `render.yaml`. Minutes the link stays valid. |
-| `EMAIL_APPROVAL_BASE_URL` | Leave unset | Optional. Defaults to the Node public URL (`RENDER_EXTERNAL_URL` or `FRONTEND_URL`). Set it only if approval links must use another public URL. |
+| `EMAIL_APPROVAL_BASE_URL` | `https://metabolic-city.onrender.com` | Already set in `render.yaml`. Change it only if approval links must use another public URL. |
 | `INTELLIGENCE_ACTION_KEY` | Same secret as Python | Already covered in section 2. |
 
 If `EMAIL_API_KEY` or `EMAIL_FROM` is missing in production, no approval email is sent and no incident is dispatched.
@@ -78,7 +85,7 @@ If `EMAIL_API_KEY` or `EMAIL_FROM` is missing in production, no approval email i
 
 1. The Python loop runs every `INTELLIGENCE_AUTONOMY_INTERVAL_SECONDS` (default `120`).
 2. For a HIGH or CRITICAL cell, the Approval Agent calls Node and Node emails the operator the plan with a one-time link.
-3. The operator opens the link, clicks **Approve and dispatch**, and Node sets the incident to `DISPATCHED`, assigns the crew, and sends SMS and email to the crew.
+3. The operator opens the link, clicks **Approve and dispatch**, and Node sets the incident to `DISPATCHED`, assigns the crew, and sends an email to the crew. SMS is off by default (`SMS_PROVIDER=none`).
 4. The operator needs no login and no site visit.
 
 ## 3. Node service: `metabolic-city-api`
@@ -100,7 +107,7 @@ If `EMAIL_API_KEY` or `EMAIL_FROM` is missing in production, no approval email i
 | `INTELLIGENCE_SERVICE_URL` | Your live Python service URL | `https://metabolic-city-intelligence.onrender.com` |
 | `INTELLIGENCE_TIMEOUT_MS` | Fixed config | `10000` |
 
-### Sign-up, login, SMS and email
+### Sign-up, login and email (mail only)
 
 | Variable | Where to get it | Value on Render |
 | --- | --- | --- |
@@ -108,14 +115,7 @@ If `EMAIL_API_KEY` or `EMAIL_FROM` is missing in production, no approval email i
 | `SIGNUP_FIELD_CREW_CODE` | Self-chosen private code | Optional. |
 | `LOGIN_MAX_FAILURES` | Fixed config | `8` |
 | `LOGIN_LOCK_MINUTES` | Fixed config | `15` |
-| `SMS_PROVIDER` | Choose provider | `textbee`, `textbelt` or `twilio` |
-| `TEXTBEE_API_KEY` | [app.textbee.dev](https://app.textbee.dev) -> sign in -> connect an Android phone with the helper app -> copy the API key from the dashboard. | Secret. Needed for textbee SMS. |
-| `TEXTBEE_DEVICE_ID` | Same textbee dashboard -> device details. | Needed only if the account has more than one device. |
-| `TEXTBEE_BASE_URL` | Provider default | Optional. Leave unset; code default is `https://api.textbee.dev/api/v1`. |
-| `TEXTBELT_API_KEY` | [textbelt.com](https://textbelt.com) -> create paid key if you want more than the free public quota. | Optional. Leave empty to use the free public key `textbelt` (one free SMS per day). |
-| `TWILIO_ACCOUNT_SID` | [console.twilio.com](https://console.twilio.com) -> Account Info. | Only if `SMS_PROVIDER=twilio`. |
-| `TWILIO_AUTH_TOKEN` | Twilio Console -> Account Info -> Auth Token. | Secret. Only for Twilio. |
-| `TWILIO_FROM_NUMBER` | Twilio Console -> Phone Numbers -> buy/select a number. | Format `+91...`. Only for Twilio. |
+| `SMS_PROVIDER` | Fixed config | `none` — already set in `render.yaml`. No text message is sent. Add SMS keys in the dashboard only if you later enable a gateway. |
 | `EMAIL_PROVIDER` | Choose provider | `brevo` or `resend`. |
 | `EMAIL_API_KEY` | Brevo: [app.brevo.com](https://app.brevo.com) -> SMTP & API -> API Keys -> create key. Resend: [resend.com](https://resend.com) -> API Keys -> create key. | Secret. Works for the selected provider. |
 | `BREVO_API_KEY` | Brevo dashboard -> API Keys. | Alternative to `EMAIL_API_KEY` for Brevo. |

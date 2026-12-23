@@ -48,11 +48,20 @@ function twilioConfigured() {
   return Boolean(TWILIO_ACCOUNT_SID && TWILIO_AUTH_TOKEN && TWILIO_FROM_NUMBER);
 }
 
+const SMS_OFF_VALUES = new Set(['none', 'off', 'disabled', 'false']);
+
+/** True when SMS is switched off explicitly (for example SMS_PROVIDER=none). */
+export function smsDisabled() {
+  const explicit = String(process.env.SMS_PROVIDER || '').trim().toLowerCase();
+  return SMS_OFF_VALUES.has(explicit);
+}
+
 /**
  * Which gateway to use. SMS_PROVIDER (twilio | textbelt | textbee) wins when
- * set; otherwise the first provider with credentials configured.
+ * set; none/off disables SMS even when credentials exist.
  */
 export function smsProvider() {
+  if (smsDisabled()) return null;
   const explicit = String(process.env.SMS_PROVIDER || '').trim().toLowerCase();
   if (explicit === 'textbelt' || explicit === 'twilio' || explicit === 'textbee') return explicit;
   if (process.env.TEXTBEE_API_KEY) return 'textbee';
@@ -147,6 +156,10 @@ export async function sendSms(to, body) {
   const normalizedPhone = normalizePhoneNumber(to);
   if (!normalizedPhone) {
     return { sent: false, reason: 'recipient_missing_or_invalid' };
+  }
+
+  if (smsDisabled()) {
+    return { sent: false, reason: 'sms_disabled' };
   }
 
   const provider = smsProvider();

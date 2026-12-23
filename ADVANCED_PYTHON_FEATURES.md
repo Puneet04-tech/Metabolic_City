@@ -384,7 +384,7 @@ straight to Operations. HIGH/CRITICAL go through Approval and then Operations.
 The Approval Agent never dispatches. Node creates a `DETECTED` incident and an
 `EmailApproval` record, stores only the SHA-256 token hash, and emails the
 operator. Approve from the emailed HTML page sets `DISPATCHED`, assigns a crew
-and notifies the crew by SMS and email. Reject sets `OVERRIDDEN`. Used links
+and sends an email to the crew. Reject sets `OVERRIDDEN`. Used links
 return 409; expired links return 410 and the leased expiry sweep closes the
 open incident. Node refuses internal dispatch without an approved record, and
 `render.yaml` keeps `INTELLIGENCE_AGENT_ACTIONS=false`.

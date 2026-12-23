@@ -72,7 +72,7 @@ export function buildNodeEnvChecks(env = process.env) {
   add('SIGNUP_FIELD_CREW_CODE', auth);
   add('LOGIN_MAX_FAILURES', auth, { defaultValue: '8' });
   add('LOGIN_LOCK_MINUTES', auth, { defaultValue: '15' });
-  add('SMS_PROVIDER', auth, { hint: 'textbee, textbelt or twilio.' });
+  add('SMS_PROVIDER', auth, { hint: 'none for mail only, or textbee, textbelt, twilio.' });
   add('TEXTBEE_API_KEY', auth);
   add('TEXTBEE_DEVICE_ID', auth);
   add('TEXTBELT_API_KEY', auth);

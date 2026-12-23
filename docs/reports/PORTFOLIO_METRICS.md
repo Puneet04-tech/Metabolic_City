@@ -7,7 +7,7 @@ claims in the older October 2026 reports.
 
 | Check | Result | How to run |
 |---|---|---|
-| Backend unit tests | 19 suites, 142 tests passed | `cd backend && npm run test:unit` |
+| Backend unit tests | 20 suites, 144 tests passed | `cd backend && npm run test:unit` |
 | Backend integration tests (local MongoDB) | 1 suite, 3 tests passed | `cd backend && npm run test:integration` |
 | Python tests | 78 tests passed | `cd python-service && .venv/Scripts/python.exe -m unittest discover -s tests -t .` |
 | Frontend tests | 14 files, 165 tests passed | `cd frontend && npm test` |
@@ -100,7 +100,7 @@ Run history:
    Agent. A LOW or MODERATE run skips it.
 4. Open the operator inbox. Show the plan email with a one-time approval link.
 5. Click **Approve and dispatch**. The incident becomes `DISPATCHED`, the crew
-   gets an SMS/email notification, and the audit trail records who approved.
+   gets an email notification, and the audit trail records who approved.
 6. Show that a second click on the link returns 409 (replay blocked).
 7. Call `POST /api/v1/intelligence/evaluation/run` as admin and show the
    metrics JSON and stored run.

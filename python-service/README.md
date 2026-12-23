@@ -56,7 +56,7 @@ browser never calls this process directly.
   (message, resources, crew, status change) and a one-time link, and stores
   only the SHA-256 hash of the token. The operator opens the public HTML link
   without a login and clicks **Approve and dispatch** or **Reject**. Approve
-  sets the incident to `DISPATCHED`, assigns the crew and sends SMS and email
+  sets the incident to `DISPATCHED`, assigns the crew and sends an email
   to the crew. Reject sets it to `OVERRIDDEN` and sends nothing. A used link
   returns 409; an expired link returns 410 and closes the open incident to
   `OVERRIDDEN`. Tokens are masked in Node request logs and the Node leased

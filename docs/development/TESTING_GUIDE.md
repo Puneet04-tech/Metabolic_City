@@ -7,7 +7,7 @@
 >
 > | Check | Command | Last verified local result |
 > | --- | --- | --- |
-> | Backend unit | `cd backend && npm run test:unit` | 19 suites, 142 tests passed |
+> | Backend unit | `cd backend && npm run test:unit` | 20 suites, 144 tests passed |
 > | Backend integration | `cd backend && npm run test:integration` | 1 suite, 3 tests passed against a local MongoDB; never run against production |
 > | Python | `cd python-service && .venv/Scripts/python.exe -m unittest discover -s tests -t .` | 78 tests passed |
 > | Python evaluation | `cd python-service && .venv/Scripts/python.exe tests/test_evaluation.py` | 233 cases, all metrics 1.00 |
@@ -61,7 +61,7 @@ npm run test:unit
 **Expected Output (current):**
 ```
 Test Suites: 19 passed, 19 total
-Tests:       142 passed, 142 total
+Tests:       144 passed, 144 total
 ```
 
 Includes approval token hashing, expiry and atomic claim, the dispatch gate, scheduler leases, risk engine, spatial analysis and auth. The old `SpatialCell.test.js` and `transactions.test.js` files are not part of the current suite.
@@ -304,7 +304,7 @@ npm run dev
 ## 📊 TEST RESULTS SUMMARY
 
 ### Automated Tests (verified local counts, 20 December 2026)
-- **Backend unit:** 142 tests in 19 suites
+- **Backend unit:** 144 tests in 20 suites
 - **Backend integration:** 3 tests in 1 suite (requires a disposable local MongoDB)
 - **Python:** 78 tests, including the 233-case offline evaluation
 - **Frontend:** 165 tests in 14 files (Node 22.22+ or 24.15+), plus the import case check

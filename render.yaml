@@ -3,7 +3,8 @@
 #   1. metabolic-city-api  — Node backend AND built frontend in ONE service
 #   2. metabolic-city-intelligence — Python FastAPI service
 # Deploy: Render Dashboard → New → Blueprint → connect repo → it reads this file.
-# Secrets marked sync:false must be filled in the dashboard (or use env groups).
+# Fixed production values are written here. Only secrets use sync:false.
+# Mail only: SMS_PROVIDER is set to none, so no text gateway is needed.
 
 services:
   # ---------- Python intelligence service (deploy FIRST) ----------
@@ -18,6 +19,8 @@ services:
     envVars:
       - key: MONGO_URI
         sync: false
+      - key: MONGODB_DB_NAME
+        value: metabolic_city
       - key: INTELLIGENCE_ENV
         value: production
       - key: INTELLIGENCE_EMBEDDING_PROVIDER
@@ -28,6 +31,12 @@ services:
         sync: false
       - key: CLOUDFLARE_API_TOKEN
         sync: false
+      - key: CLOUDFLARE_AI_BASE_URL
+        value: https://api.cloudflare.com/client/v4
+      - key: CLOUDFLARE_EMBEDDING_MODEL
+        value: "@cf/baai/bge-small-en-v1.5"
+      - key: CLOUDFLARE_CHAT_MODEL
+        value: "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
       # Agents are advisory only. Field dispatch needs operator approval, so
       # this switch stays false by policy. INTELLIGENCE_ACTION_KEY still signs
       # service calls to the Node backend.
@@ -43,9 +52,49 @@ services:
       - key: INTELLIGENCE_EMAIL_APPROVAL_MIN_SEVERITY
         value: HIGH
       - key: INTELLIGENCE_BACKEND_URL
-        sync: false
+        value: https://metabolic-city.onrender.com
       - key: INTELLIGENCE_ACTION_KEY
         sync: false
+      - key: INTELLIGENCE_ACTION_TIMEOUT_MS
+        value: 10000
+      - key: INTELLIGENCE_MONGO_TIMEOUT_MS
+        value: 30000
+      - key: ESCALATION_TIMEOUT_MINUTES
+        value: 15
+      - key: ALERT_EXPIRY_MINUTES
+        value: 30
+      # Realtime derived-state sync. Atlas replica sets support change streams;
+      # standalone MongoDB falls back to short polling.
+      - key: INTELLIGENCE_REALTIME_ENABLED
+        value: "true"
+      - key: INTELLIGENCE_REALTIME_POLL_SECONDS
+        value: 5
+      - key: INTELLIGENCE_REALTIME_RECONCILE_SECONDS
+        value: 300
+      - key: INTELLIGENCE_KNOWLEDGE_REBUILD_ON_START
+        value: "true"
+      # Bounded autonomous-agent loop. It sends approval email only and never
+      # dispatches a crew on its own.
+      - key: INTELLIGENCE_AUTONOMY_ENABLED
+        value: "true"
+      - key: INTELLIGENCE_AUTONOMY_INTERVAL_SECONDS
+        value: 120
+      - key: INTELLIGENCE_AUTONOMY_COOLDOWN_MINUTES
+        value: 20
+      - key: INTELLIGENCE_AUTONOMY_URGENT_RISK
+        value: 5
+      - key: INTELLIGENCE_AUTONOMY_SWEEP_MINUTES
+        value: 15
+      - key: INTELLIGENCE_AUTONOMY_SWEEP_POOL
+        value: 25
+      - key: INTELLIGENCE_EVIDENCE_MAX_AGE_MINUTES
+        value: 180
+      - key: INTELLIGENCE_AUTONOMY_MAX_PER_CYCLE
+        value: 2
+      - key: INTELLIGENCE_AUTONOMY_MAX_PER_HOUR
+        value: 10
+      - key: INTELLIGENCE_AUTONOMY_SCAN_LIMIT
+        value: 3000
 
   # ---------- Node backend + built frontend (ONE web service) ----------
   - type: web
@@ -65,6 +114,18 @@ services:
         sync: false
       - key: MONGODB_DB_NAME
         value: metabolic_city
+      - key: MONGODB_MAX_POOL_SIZE
+        value: 10
+      - key: MONGODB_MAX_IDLE_TIME_MS
+        value: 60000
+      - key: MONGODB_WAIT_QUEUE_TIMEOUT_MS
+        value: 10000
+      - key: MONGODB_SERVER_SELECTION_TIMEOUT_MS
+        value: 30000
+      - key: MONGODB_SOCKET_TIMEOUT_MS
+        value: 45000
+      - key: MONGODB_CONNECT_TIMEOUT_MS
+        value: 20000
       - key: JWT_SECRET
         sync: false
       - key: ACCESS_TOKEN_TTL
@@ -96,8 +157,18 @@ services:
         value: openmeteo
       - key: OPENMETEO_BASE_URL
         value: https://api.open-meteo.com/v1
+      - key: OPENMETEO_RETRIES
+        value: 2
+      - key: OPENMETEO_TIMEOUT_MS
+        value: 10000
+      - key: WEATHER_POLL_INTERVAL_MS
+        value: 60000
+      - key: WEATHER_COVERAGE_RING
+        value: 1
       - key: WEATHER_SYNTHETIC_FALLBACK_ENABLED
         value: "false"
+      - key: TRANSIT_POLL_INTERVAL_MS
+        value: 10000
       - key: PRIMARY_CITY
         value: bhopal
       - key: CITIES
@@ -116,13 +187,7 @@ services:
         value: 77.0816
       - key: TRANSIT_SIMULATION_ENABLED
         value: "false"
-      - key: OPENWEATHERMAP_API_KEY
-        sync: false
-      - key: WEATHERAPI_KEY
-        sync: false
       - key: TOMTOM_API_KEY
-        sync: false
-      - key: TOMTOM_SERVICE_KEY
         sync: false
       - key: TOMTOM_FLOW_MONTHLY_LIMIT
         value: 20000
@@ -161,15 +226,38 @@ services:
         value: 60000
       - key: RATE_LIMIT_MAX
         value: 300
-      # SMS alerts. textbee free plan: 300 msgs/month (50/day) via an Android
-      # phone registered at app.textbee.dev. TEXTBEE_DEVICE_ID is only needed
-      # when the account has more than one device.
+      # Alerts, escalation, field summary and forecast refresh.
+      - key: ALERT_EXPIRY_MINUTES
+        value: 30
+      - key: ALERT_ALL_CLEAR_GRACE_MINUTES
+        value: 15
+      - key: ALERT_MONITOR_INTERVAL_MS
+        value: 60000
+      - key: ESCALATION_TIMEOUT_MINUTES
+        value: 15
+      - key: ESCALATION_CHECK_INTERVAL_MS
+        value: 60000
+      - key: FIELD_TASK_STALE_HOURS
+        value: 72
+      - key: EMAIL_APPROVAL_SWEEP_SECONDS
+        value: 60
+      - key: FORECAST_ML_ENABLED
+        value: "true"
+      - key: FORECAST_ML_TIMEOUT_MS
+        value: 60000
+      - key: FORECAST_TRAIN_INTERVAL_MS
+        value: 21600000
+      - key: FORECAST_VERIFY_INTERVAL_MS
+        value: 300000
+      - key: FORECAST_MODEL_VERSION
+        value: hybrid-trend-weather-flood-v2
+      - key: SCHEDULER_LEASE_TTL_MS
+        value: 90000
+      - key: ALLOW_SYNTHETIC_SEED
+        value: "false"
+      # Mail only. SMS stays off; no text gateway keys are needed.
       - key: SMS_PROVIDER
-        value: textbee
-      - key: TEXTBEE_API_KEY
-        sync: false
-      - key: TEXTBEE_DEVICE_ID
-        sync: false
+        value: none
       # Email alerts. HTTPS API because Render free blocks outbound SMTP.
       - key: EMAIL_PROVIDER
         value: brevo
@@ -179,6 +267,8 @@ services:
         sync: false
       - key: EMAIL_FROM_NAME
         value: Metabolic City
+      - key: EMAIL_APPROVAL_BASE_URL
+        value: https://metabolic-city.onrender.com
       # Minutes the operator's one-time approval link stays valid.
       - key: EMAIL_APPROVAL_TTL_MINUTES
         value: 60

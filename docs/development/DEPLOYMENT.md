@@ -67,12 +67,7 @@ REDIS_ENABLED=false               # true with REDIS_URL only for multi-instance 
 OPENWEATHER_API_KEY=
 TOMTOM_API_KEY=
 TOMTOM_SERVICE_KEY=
-SMS_PROVIDER=textbee              # or textbelt / twilio
-TEXTBEE_API_KEY=
-TEXTBEE_DEVICE_ID=
-TWILIO_ACCOUNT_SID=
-TWILIO_AUTH_TOKEN=
-TWILIO_FROM_NUMBER=
+SMS_PROVIDER=none                 # mail only; set a gateway only if you enable SMS
 GTFS_RT_URL=
 ```
 
