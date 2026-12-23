@@ -77,6 +77,12 @@ describe('email approval end-to-end on the local test database', () => {
     const tokenMatch = emailBody.match(/\/api\/v1\/approval\/([a-f0-9]{64})/);
     expect(tokenMatch).toBeTruthy();
 
+    // The form page must not use no-referrer, or Chrome sends Origin: null.
+    const page = await request(app).get(`/api/v1/approval/${tokenMatch[1]}`);
+    expect(page.status).toBe(200);
+    expect(page.headers['referrer-policy']).toBe('same-origin');
+    expect(page.text).toContain('Approve and dispatch');
+
     const queueBefore = await listApprovalRequests({ cityCode: 'CITY-MP-BPL' });
     expect(queueBefore.pending).toHaveLength(1);
     expect(queueBefore.pending[0].h3Index).toBe(cell.h3Index);

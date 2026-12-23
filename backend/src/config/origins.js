@@ -45,3 +45,14 @@ export function sameHost(origin, host) {
     return false;
   }
 }
+
+/**
+ * The emailed approval page is a plain HTML form opened from a mail client.
+ * Some browsers send a null Origin for that POST when a privacy proxy or old
+ * browser hides the sender. The one-time token in the URL is the credential,
+ * so only that form post may use a null Origin.
+ */
+export function isApprovalFormPost(method, requestPath) {
+  if (String(method).toUpperCase() !== 'POST') return false;
+  return /^\/api\/v1\/approval\/[^/]+\/decide\/?$/.test(String(requestPath || ''));
+}

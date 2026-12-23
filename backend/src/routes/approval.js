@@ -19,10 +19,12 @@ const decisionLimiter = rateLimit({
 });
 
 // Pages under this router carry a one-time token in the URL or show a
-// decision. Never cache them, never leak the URL as a referrer, never index.
+// decision. Never cache them, never leak the URL to another site, never index.
+// Use same-origin (not no-referrer): Chrome sends "Origin: null" on a form POST
+// from a no-referrer page, which would fail the CORS origin check on decide.
 router.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
-  res.set('Referrer-Policy', 'no-referrer');
+  res.set('Referrer-Policy', 'same-origin');
   res.set('X-Robots-Tag', 'noindex, nofollow');
   next();
 });

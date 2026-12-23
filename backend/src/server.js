@@ -37,7 +37,7 @@ import intelligenceRoutes from './routes/intelligence.js';
 import internalRoutes from './routes/internal.js';
 import approvalRoutes from './routes/approval.js';
 import { redactApprovalUrl } from './services/emailApproval.js';
-import { allowedOrigins, isAllowedOrigin, sameHost } from './config/origins.js';
+import { allowedOrigins, isAllowedOrigin, sameHost, isApprovalFormPost } from './config/origins.js';
 import { rejectUnsafeQuery, stripUnsafeBodyKeys } from './middleware/security.js';
 
 dotenv.config();
@@ -134,6 +134,7 @@ app.use(
         // No Origin means a non-browser client (curl, health check, server-to-server).
         if (isAllowedOrigin(origin)) return done(null, true);
         if (sameHost(origin, req.get('host'))) return done(null, true); // same-origin asset/API call
+        if (origin === 'null' && isApprovalFormPost(req.method, req.path)) return done(null, true);
         return done(new Error('Not allowed by CORS'));
       },
     });
