@@ -130,22 +130,21 @@ export default function CitizenReport() {
     setError('');
 
     const reportData = {
-      sourceType: 'citizen',
-      latitude: coordinates.latitude,
-      longitude: coordinates.longitude,
-      observedAt: new Date().toISOString(),
-      reportText,
+      description: reportText,
+      lat: coordinates.latitude,
+      lon: coordinates.longitude,
       category,
-      urgency,
-      locationId: qrData?.locationId,
-      cityCode: qrData?.cityCode,
-      h3Index: qrData?.h3Index,
-      senderId: `citizen-${Date.now()}`,
+      severity: urgency,
+      sourceChannel: 'web',
+      phone: '', // Optional
+      name: '',  // Optional
+      email: '', // Optional
+      photoUrl: '', // Optional
     };
 
     try {
-      // Public endpoint: no session is attached and no token is refreshed.
-      await apiRequest('/v1/telemetry/citizen', { method: 'POST', body: reportData, auth: false });
+      // Public municipal grievance endpoint
+      await apiRequest('/v1/citizen', { method: 'POST', body: reportData, auth: false });
       setSuccess(true);
       setReportText('');
     } catch (requestError) {

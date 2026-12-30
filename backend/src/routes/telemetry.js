@@ -182,30 +182,8 @@ router.post('/weather', protect, authorize('operator', 'admin'), coordValidators
   return handleIngest('WEATHER_API', req.body || {}, res);
 });
 
-/**
- * A stable, non-identifying reporter id for a public report: the same network
- * on the same day counts as the same reporter. It cannot be reversed to an IP
- * address.
- */
-function citizenSenderId(req) {
-  const address = req.ip || req.socket?.remoteAddress || 'unknown';
-  const day = new Date().toISOString().slice(0, 10);
-  return `CITIZEN_${createHash('sha256').update(`${address}|${day}`).digest('hex').slice(0, 24)}`;
-}
-
-// POST /api/v1/telemetry/citizen
-router.post('/citizen', citizenLimiter, coordValidators, (req, res) => {
-  const message = validationMessage(req);
-  if (message) return res.status(422).json({ accepted: false, message });
-
-  // Reporter identity is assigned by the server. When the client chose it, one
-  // person could send two reports that look like two independent witnesses and
-  // "corroborate" a hazard nobody else saw.
-  const payload = { ...(req.body || {}), senderId: citizenSenderId(req) };
-  delete payload.sourceType;
-  delete payload.h3Index;
-  return handleIngest('CITIZEN_311', payload, res);
-});
+// The public /citizen route has been moved to citizenGrievance.js
+// as it now supports auto-incident creation and municipal RBAC/Wards.
 
 // POST /api/v1/telemetry/batch - Bulk ingestion for survey or high frequency data
 router.post('/batch', protect, authorize('operator', 'admin'), async (req, res) => {

@@ -11,7 +11,7 @@
  *   - GET  /api/v1/citizen/grievance/:id — retrieve a submitted report
  *   - GET  /api/v1/citizen/grievances — list reports (filtered by city/ward/status)
  *   - Validates incoming payload, geocodes to H3 cell (resolution 8)
- *   - Creates a TelemetryEvent with sourceType 'CITIZEN_REPORT'
+ *   - Creates a TelemetryEvent with sourceType 'CITIZEN_311'
  *   - Optionally creates an Incident for high-severity reports
  *   - Rate-limited per phone/ip to prevent spam
  *   - All fields optional except description + location; safe defaults for missing data
@@ -191,7 +191,7 @@ router.post(
 
       const telemetryEvent = await TelemetryEvent.create({
         eventId: `citizen-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        sourceType: 'CITIZEN_REPORT',
+        sourceType: 'CITIZEN_311',
         cityCode,
         h3Index,
         latitude,
@@ -200,7 +200,7 @@ router.post(
         rawPayload,
       });
 
-      await ingestTelemetryEvent('CITIZEN_REPORT', cityCode || 'unknown');
+      await ingestTelemetryEvent('CITIZEN_311', cityCode || 'unknown');
 
       let incident = null;
       // Auto-create an incident for high/critical severity reports.
@@ -277,7 +277,7 @@ router.get(
       const { grievanceId } = req.params;
       const event = await TelemetryEvent.findOne({
         _id: grievanceId,
-        sourceType: 'CITIZEN_REPORT',
+        sourceType: 'CITIZEN_311',
         ...cityScope(req.user),
       }).lean();
 
@@ -314,7 +314,7 @@ router.get(
       const limit = Math.min(Number(req.query.limit) || 50, 200);
       const skip = Number(req.query.skip) || 0;
 
-      const filter = { sourceType: 'CITIZEN_REPORT', ...cityScope(req.user) };
+      const filter = { sourceType: 'CITIZEN_311', ...cityScope(req.user) };
       if (req.query.status) filter.status = req.query.status;
       if (req.query.category) filter['rawPayload.category'] = req.query.category;
       if (req.query.severity) filter['rawPayload.severity'] = req.query.severity;
