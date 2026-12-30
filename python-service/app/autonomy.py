@@ -152,7 +152,12 @@ class AgentAutonomy:
         while not self._stop.is_set():
             try:
                 self._cycle()
-            except Exception as error:  # a bad cycle must not stop the loop
+            except RuntimeError as error:
+                # Provider-related errors (e.g., Cloudflare/OpenAI quota exceeded)
+                # should be logged and retried later, not crash the loop.
+                self._record_error(error)
+            except Exception as error:
+                # Unexpected errors are logged but the loop continues running.
                 self._record_error(error)
             self._stop.wait(settings.autonomy_interval_seconds)
 

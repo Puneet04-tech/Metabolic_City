@@ -6,6 +6,7 @@ here reaches every caller, and the modules no longer drift apart.
 
 from __future__ import annotations
 
+import math
 from datetime import datetime, timezone
 from typing import Any
 
@@ -35,7 +36,9 @@ def to_float(value: Any, default: float = 0.0) -> float:
         parsed = float(value)
     except (TypeError, ValueError):
         return default
-    return parsed if parsed == parsed else default
+    if math.isnan(parsed):
+        return default
+    return parsed
 
 
 def to_datetime(value: Any) -> datetime | None:
@@ -59,6 +62,11 @@ def utcnow() -> datetime:
 def utcnow_naive() -> datetime:
     """Naive UTC, matching the tz_aware=False Mongo client."""
     return utcnow().replace(tzinfo=None)
+
+
+def utcnow_aware() -> datetime:
+    """Timezone-aware UTC datetime (alias for utcnow())."""
+    return utcnow()
 
 
 def iso_or_none(value: datetime | None) -> str | None:

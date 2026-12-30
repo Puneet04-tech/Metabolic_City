@@ -52,7 +52,7 @@ async function latestOpenIncident(h3Index) {
     .lean();
 }
 
-async function handleDispatch(body) {
+export async function handleDispatch(body) {
   const { h3Index, crewId, message, runId } = body || {};
   if (!h3Index || typeof h3Index !== 'string') {
     const error = new Error('h3Index is required.');
@@ -84,6 +84,12 @@ async function handleDispatch(body) {
       reason: `incident already ${incident.status.toLowerCase()}`,
       incident,
     };
+  }
+
+  if (crewId && !mongoose.isValidObjectId(crewId)) {
+    const error = new Error('Invalid crewId format.');
+    error.status = 422;
+    throw error;
   }
 
   let crew = null;

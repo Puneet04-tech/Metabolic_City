@@ -2,6 +2,8 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { body, query } from 'express-validator';
 import { protect, authorize } from '../middleware/auth.js';
+import { enforcePermission, wardAccess, ACTIONS } from '../middleware/rbac.js';
+import { requireMfa, verifyMfaToken } from '../routes/mfa.js';
 import { CellLock } from '../models/CellLock.js';
 import { Incident } from '../models/Incident.js';
 import { SpatialCell } from '../models/SpatialCell.js';
@@ -40,6 +42,7 @@ router.get(
   '/',
   protect,
   authorize('operator', 'admin', 'field'),
+  enforcePermission(ACTIONS.VIEW_INCIDENT),
   [
     query('status').optional().isString(),
     query('priority').optional().isString(),
@@ -75,7 +78,7 @@ router.get(
 );
 
 // GET /api/v1/incidents/:id - Get single incident
-router.get('/:incidentId', protect, authorize('operator', 'admin', 'field'), async (req, res, next) => {
+router.get('/:incidentId', protect, authorize('operator', 'admin', 'field'), enforcePermission(ACTIONS.VIEW_INCIDENT), async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.incidentId)) {
       return res.status(422).json({ message: 'Invalid incident ID format.' });
@@ -100,7 +103,7 @@ router.get('/:incidentId', protect, authorize('operator', 'admin', 'field'), asy
 });
 
 // GET /api/v1/incidents/:h3Index/action - Synthesize action for critical cell
-router.get('/:h3Index/action', protect, authorize('operator', 'admin'), async (req, res, next) => {
+router.get('/:h3Index/action', protect, authorize('operator', 'admin'), enforcePermission(ACTIONS.VIEW_INCIDENT), async (req, res, next) => {
   try {
     const cell = await loadOperatorCell(req.params.h3Index, req.user);
     const transitAlerts = req.query.transitAlert ? (Array.isArray(req.query.transitAlert) ? req.query.transitAlert : [req.query.transitAlert]) : [];
@@ -200,6 +203,9 @@ router.post(
   '/:h3Index/decision',
   protect,
   authorize('operator', 'admin'),
+  enforcePermission(ACTIONS.DISPATCH_CREW),
+  requireMfa(),
+  verifyMfaToken(),
   [
     body('decision').isIn(['approve', 'override']).withMessage('decision must be approve or override.'),
     body('overrideReason').optional().isString().trim(),

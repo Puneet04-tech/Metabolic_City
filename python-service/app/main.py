@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
+
+from .common import to_datetime as _dt, utcnow as _utcnow
 from fastapi.middleware.cors import CORSMiddleware
 
 from .agents import AGENT_ROLES, latest_runs, run_workflow
@@ -75,17 +78,23 @@ def startup() -> None:
         if settings.knowledge_rebuild_on_start or db().knowledge_documents.count_documents({}) == 0:
             rebuild_knowledge()
     except Exception as error:
-        # The health endpoint reports the degraded state; startup must not
-        # crash so the process can recover when MongoDB becomes reachable.
-        print(f"[startup] Intelligence indexes/knowledge warm-up skipped: {error}")
+        # Index creation may fail if indexes already exist or MongoDB is unreachable;
+        # log and continue so the service can start in a degraded but functional state.
+        logging.getLogger("metabolic.intelligence.startup").warning(
+            "Index warm-up skipped: %s", error
+        )
     try:
         start_realtime()
     except Exception as error:
-        print(f"[startup] Realtime sync not started: {error}")
+        logging.getLogger("metabolic.intelligence.startup").warning(
+            "Realtime sync not started: %s", error
+        )
     try:
         start_autonomy()
     except Exception as error:
-        print(f"[startup] Autonomous agents not started: {error}")
+        logging.getLogger("metabolic.intelligence.startup").warning(
+            "Autonomous agents not started: %s", error
+        )
 
 
 @app.on_event("shutdown")
@@ -101,7 +110,7 @@ def health() -> dict[str, Any]:
         "status": "healthy" if database_ready else "degraded",
         "service": settings.service_name,
         "version": settings.version,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": _utcnow().isoformat(),
         "database": settings.db_name if database_ready else "unavailable",
         "databaseHost": settings.mongo_host,
         "databaseMode": settings.mongo_mode,
@@ -291,6 +300,10 @@ def run_incident_agents(incident_id: str, act: bool = False) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="Invalid incident id") from error
     if not incident:
         raise HTTPException(status_code=404, detail="Incident not found")
+    # Use find().sort().limit() for portability instead of find_one with sort parameter
+    if incident.get("h3Index"):
+        all_incidents = list(db().incidents.find({"h3Index": incident["h3Index"]}).sort("detectedAt", -1).limit(1))
+        incident = all_incidents[0] if all_incidents else None
     return run_workflow(incident.get("h3Index"), incident_id=incident_id, act=act)
 
 

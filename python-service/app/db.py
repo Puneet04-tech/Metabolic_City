@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import pymongo
 from datetime import date, datetime
 from typing import Any
 
 from bson import ObjectId
 from pymongo import MongoClient
+from pymongo.errors import ConfigurationError, ConnectionFailure, OperationFailure
 from pymongo.database import Database
 
 from .config import settings
@@ -36,10 +38,11 @@ def db() -> Database:
 
 
 def ping() -> bool:
+    """Check MongoDB connectivity. Returns True if reachable, False otherwise."""
     try:
         client().admin.command("ping")
         return True
-    except Exception:
+    except (ConfigurationError, ConnectionFailure, OperationFailure):
         return False
 
 
@@ -52,7 +55,7 @@ def server_role() -> str:
         if hello.get("setName"):
             return "replica-set"
         return "standalone"
-    except Exception:
+    except (ConfigurationError, ConnectionFailure, OperationFailure):
         return "unavailable"
 
 

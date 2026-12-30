@@ -5,10 +5,13 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, TypedDict
 
+from .common import to_datetime as _dt, utcnow_naive as _utcnow
+from .config import settings
+
 from langgraph.graph import END, StateGraph
 
 from .backend_client import request_approval
-from .common import CITY_FAMILIES, canonical_city, to_datetime as _dt, to_float as _number
+from .common import CITY_FAMILIES, canonical_city, to_float as _number
 from .config import settings
 from .db import db, json_safe
 from .h3_service import cell_document, graph_analysis, now_iso, risk_level
@@ -29,6 +32,7 @@ STAGE_BY_STATUS = {
     "OVERRIDDEN": "operator-override",
     "DRY_RUN": "advisory-only",
 }
+
 
 # A crew's own history beats the default, so a cell with no history is the
 # only case that falls back to these minutes.
@@ -103,7 +107,7 @@ def _trace(state: IncidentState, node: str, summary: str, started: float, detail
     entry = {
         "node": node,
         "status": "complete",
-        "at": now_iso(),
+        "at": datetime.now(timezone.utc).isoformat(),
         "durationMs": round((time.perf_counter() - started) * 1000, 1),
         "summary": summary,
     }
@@ -131,7 +135,7 @@ def _incident_category(
             ((incident or {}).get("action") or {}).get("actionNarrative") if incident else "",
         )
     ).lower()
-    if any(word in text for word in ("flood", "water", "drain", "rain", "ponding", "nallah")):
+    if any(word in text for word in ("flood", "water", "drain", "ponding", "nallah")):
         return "flood"
     if any(word in text for word in ("traffic", "road", "closure", "congestion", "diversion")):
         return "traffic"
@@ -384,7 +388,7 @@ def communication(state: IncidentState) -> IncidentState:
         f"Effective risk {_number(effective):.1f}/10 (cell {_number(cell.get('compositeRisk')):.1f}, "
         f"active alert {alert_severity:.1f}) | {state.get('category')} | "
         f"{action_word}: {', '.join(resources[:3]) or 'field inspection'}. "
-        + "Operator confirmation required."
+        "Operator confirmation required."
     )
     fallback = (
         f"{state.get('severity')} priority in {cell.get('h3Index')}. "
@@ -499,12 +503,13 @@ def approval_agent(state: IncidentState) -> IncidentState:
                 crew_id=crews[0].get("id") if crews else None,
                 category=state.get("category"),
             )
-        except Exception as error:
-            result = {
-                "status": "failed",
-                "channel": "email",
-                "reason": f"{type(error).__name__}: {str(error)[:200]}",
-            }
+        except (RuntimeError, TypeError, ValueError) as error:
+                # Known errors from request_approval or config issues
+                result = {
+                    "status": "failed",
+                    "channel": "email",
+                    "reason": f"{type(error).__name__}: {str(error)[:200]}",
+                }
         else:
             if response.get("emailed"):
                 result = {
@@ -561,7 +566,14 @@ def execution(state: IncidentState) -> IncidentState:
     status = str(incident.get("status") or "DRY_RUN").upper()
     stage = STAGE_BY_STATUS.get(status, "unknown")
     detected = _dt(incident.get("detectedAt"))
-    elapsed = round((datetime.now(timezone.utc) - detected).total_seconds() / 60) if detected else None
+    if detected is None:
+        elapsed = None
+    elif detected.tzinfo is None:
+        # naive datetime - assume UTC
+        detected = detected.replace(tzinfo=timezone.utc)
+        elapsed = round((datetime.now(timezone.utc) - detected).total_seconds() / 60)
+    else:
+        elapsed = round((datetime.now(timezone.utc) - detected).total_seconds() / 60)
     deviation = status == "ESCALATED" or (
         elapsed is not None
         and elapsed > settings.escalation_minutes * DEVIATION_WINDOWS
@@ -748,6 +760,7 @@ def run_workflow(
         try:
             incident = db().incidents.find_one({"_id": ObjectId(incident_id)})
         except Exception:
+            # Invalid ObjectId or incident not found; continue without it
             incident = None
     if not incident:
         incident = db().incidents.find_one({"h3Index": h3_index}, sort=[("detectedAt", -1)])
@@ -762,7 +775,7 @@ def run_workflow(
     initial: IncidentState = {
         "runId": run_id,
         "h3Index": h3_index,
-        "startedAt": now_iso(),
+        "startedAt": datetime.now(timezone.utc).isoformat(),
         "cell": json_safe(cell),
         "incident": incident,
         "memory": memory,
@@ -798,7 +811,7 @@ def run_workflow(
             "relevantSops": result.get("relevantSops"),
         },
         "trace": result.get("trace"),
-        "completedAt": now_iso(),
+        "completedAt": datetime.now(timezone.utc).isoformat(),
         "durationMs": duration_ms,
         "agentCount": len(AGENT_ROLES),
         "trigger": trigger,

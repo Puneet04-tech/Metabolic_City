@@ -109,7 +109,9 @@ def signal(
             "CRITICAL" if alert_severity >= 7 else "WARNING" if alert_severity >= 5 else None
         ),
         "recordedAlertRisk": round(_number(cell.get("alertScore")), 2),
-        # The cell snapshot still advertises a hazard whose alert has closed.
+        # Stored alertScore >= 5 with no currently active alerts means the alert has
+        # expired/resolved. This flags that the cell still references an old alert
+        # strength, so agents should not rely on it for fresh decisions.
         "staleAlerts": bool(_number(cell.get("alertScore")) >= 5 and not live),
         "alerts": live,
         "basis": basis,

@@ -1,4 +1,9 @@
 import mongoose from 'mongoose';
+import crypto from 'node:crypto';
+import { encryptObject, decryptObject, isEncryptionEnabled } from '../utils/fieldEncryption.js';
+
+// Sensitive PII fields encrypted at rest in MongoDB.
+const ENCRYPTED_FIELDS = ['email', 'phone', 'staffId', 'adminId'];
 
 const userSchema = new mongoose.Schema(
   {
@@ -17,6 +22,8 @@ const userSchema = new mongoose.Schema(
     // distributed credential-stuffing run still hits a wall.
     failedLoginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date, default: null },
+    // Deterministic hash of lowercase email for lookups when email is encrypted.
+    emailHash: { type: String, sparse: true, index: true },
   },
   { timestamps: true }
 );
@@ -34,6 +41,49 @@ userSchema.index(
   { cityCode: 1, role: 1, adminId: 1 },
   { name: 'administrator_id_unique', unique: true, partialFilterExpression: { role: 'administrator', adminId: { $type: 'string' } } }
 );
+
+// Pre-save: encrypt sensitive fields and compute email hash for lookups.
+userSchema.pre('save', async function (next) {
+  try {
+    const doc = this;
+    if (doc.isModified('email')) {
+      const email = doc.email;
+      if (email) {
+        doc.emailHash = crypto.createHash('sha256').update(email.toLowerCase().trim()).digest('hex');
+      } else {
+        doc.emailHash = undefined;
+      }
+    }
+    if (isEncryptionEnabled()) {
+      encryptObject(doc, ENCRYPTED_FIELDS);
+    }
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Post-find/Post-findOne: decrypt sensitive fields after reading from DB.
+function decryptUserDoc(doc) {
+  if (!doc) return doc;
+  const plain = doc.toObject ? doc.toObject() : doc;
+  return decryptObject(plain, ENCRYPTED_FIELDS);
+}
+
+userSchema.post('findOne', function (doc) {
+  if (doc) {
+    const decrypted = decryptUserDoc(doc);
+    // Replace the document's fields with decrypted values.
+    Object.assign(doc, decrypted);
+  }
+});
+
+userSchema.post('find', function (docs) {
+  for (const doc of docs) {
+    const decrypted = decryptUserDoc(doc);
+    Object.assign(doc, decrypted);
+  }
+});
 
 const UserModel = mongoose.model('User', userSchema);
 

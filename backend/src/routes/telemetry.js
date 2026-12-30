@@ -16,7 +16,7 @@ import { cityScope } from '../utils/cityScope.js';
 
 const router = express.Router();
 
-function parseObservedAt(value) {
+export function parseObservedAt(value) {
   if (!value) return new Date();
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
@@ -330,8 +330,20 @@ router.get(
       if (req.query.h3Index) filter.h3Index = req.query.h3Index;
       if (req.query.from || req.query.to) {
         filter.observedAt = {};
-        if (req.query.from) filter.observedAt.$gte = new Date(req.query.from);
-        if (req.query.to) filter.observedAt.$lte = new Date(req.query.to);
+        if (req.query.from) {
+          const fromDate = new Date(req.query.from);
+          if (Number.isNaN(fromDate.getTime())) {
+            return res.status(422).json({ message: 'Invalid from date.' });
+          }
+          filter.observedAt.$gte = fromDate;
+        }
+        if (req.query.to) {
+          const toDate = new Date(req.query.to);
+          if (Number.isNaN(toDate.getTime())) {
+            return res.status(422).json({ message: 'Invalid to date.' });
+          }
+          filter.observedAt.$lte = toDate;
+        }
       }
 
       const events = await TelemetryEvent.find(filter).sort({ observedAt: -1 }).limit(limit).lean();

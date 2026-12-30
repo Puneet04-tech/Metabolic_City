@@ -80,7 +80,7 @@ async function pollWeather() {
         cityCode: cityCodeForPoint(point.latitude, point.longitude) || undefined,
         rainMmHr,
         visibilityM: weather.visibility,
-        windGustMps: weather.wind?.gust ?? (weather.wind?.speed ? weather.wind.speed * 1.3 : 0),
+        windGustMps: weather.wind?.gust ?? (weather.wind?.speed ?? 0),
         temperatureC: weather.main?.temp,
         humidityPct: weather.main?.humidity,
         weatherCondition: weather.weather?.[0]?.main || 'Clear',

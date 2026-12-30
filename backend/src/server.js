@@ -19,6 +19,8 @@ import adminRoutes from './routes/admin.js';
 import analyticsRoutes from './routes/analytics.js';
 import { connectDB } from './config/db.js';
 import { getPipelineStatus } from './services/dataPipeline.js';
+import logger from './utils/logger.js';
+import { metricsMiddleware, renderMetrics, recordPipelineCycle, refreshCircuitMetrics } from './middleware/metrics.js';
 import {
   startBackgroundScheduler,
   stopBackgroundScheduler,
@@ -36,6 +38,10 @@ import systemRoutes from './routes/system.js';
 import intelligenceRoutes from './routes/intelligence.js';
 import internalRoutes from './routes/internal.js';
 import approvalRoutes from './routes/approval.js';
+import ssoRoutes from './routes/sso.js';
+import mfaRoutes from './routes/mfa.js';
+import { requireMfa } from './routes/mfa.js';
+import citizenGrievanceRoutes from './routes/citizenGrievance.js';
 import { redactApprovalUrl } from './services/emailApproval.js';
 import { allowedOrigins, isAllowedOrigin, sameHost, isApprovalFormPost } from './config/origins.js';
 import { rejectUnsafeQuery, stripUnsafeBodyKeys } from './middleware/security.js';
@@ -183,6 +189,16 @@ app.use('/api', latencyMonitor);
 app.use('/api', auditLogMiddleware);
 app.use('/api', idempotencyMiddleware);
 
+// PRINCIPLE: Observability - Prometheus Metrics
+// Expose /metrics in Prometheus text exposition format. Mounted additively on
+// /api so it shares rate limiting and the existing middleware stack.
+app.use('/api', metricsMiddleware);
+
+app.get('/metrics', (req, res) => {
+  refreshCircuitMetrics();
+  res.type('text/plain').send(renderMetrics());
+});
+
 // PRINCIPLE: Reliability - Health Checks
 // Health check endpoint for monitoring and auto-healing
 // Liveness answers only whether the process is alive. Readiness checks the
@@ -225,6 +241,9 @@ app.get('/health', healthHandler);
 app.get('/api/health', healthHandler);
 
 app.use('/api/auth', authRoutes);
+app.use('/api/auth/sso', ssoRoutes);
+app.use('/api/auth/mfa', mfaRoutes);
+app.use('/api/v1/citizen', citizenGrievanceRoutes);
 app.use('/api/v1/telemetry', telemetryRoutes);
 app.use('/api/v1/stream', streamRoutes);
 app.use('/api/v1/spatial-cells', spatialCellRoutes);

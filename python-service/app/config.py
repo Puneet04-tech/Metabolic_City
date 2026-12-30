@@ -162,13 +162,13 @@ class Settings:
             1, int(os.getenv("INTELLIGENCE_AUTONOMY_SWEEP_POOL", "25"))
         )
         self.autonomy_max_per_cycle = max(
-            0, int(os.getenv("INTELLIGENCE_AUTONOMY_MAX_PER_CYCLE", "2"))
+            0, min(20, int(os.getenv("INTELLIGENCE_AUTONOMY_MAX_PER_CYCLE", "2")))
         )
         self.autonomy_max_per_hour = max(
-            0, int(os.getenv("INTELLIGENCE_AUTONOMY_MAX_PER_HOUR", "10"))
+            0, min(100, int(os.getenv("INTELLIGENCE_AUTONOMY_MAX_PER_HOUR", "10")))
         )
         self.autonomy_scan_limit = max(
-            100, int(os.getenv("INTELLIGENCE_AUTONOMY_SCAN_LIMIT", "3000"))
+            100, min(5000, int(os.getenv("INTELLIGENCE_AUTONOMY_SCAN_LIMIT", "3000")))
         )
 
     @property

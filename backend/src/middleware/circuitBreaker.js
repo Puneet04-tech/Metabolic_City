@@ -119,18 +119,23 @@ export const transitCircuit = new Proxy({}, {
 /**
  * Get circuit breaker status for monitoring
  */
+const stateLabel = (circuit) => {
+  const state = circuit?.circuit?.state ?? circuit?.state ?? 'closed';
+  return state.charAt(0).toUpperCase() + state.slice(1);
+};
+
 export function getCircuitStatus() {
   const weather = getWeatherCircuit();
   const transit = getTransitCircuit();
-  
+
   return {
     weather: {
-      state: weather.opened ? 'OPEN' : weather.halfOpen ? 'HALF-OPEN' : 'CLOSED',
-      stats: weather.stats,
+      state: stateLabel(weather),
+      stats: weather?.stats || {},
     },
     transit: {
-      state: transit.opened ? 'OPEN' : transit.halfOpen ? 'HALF-OPEN' : 'CLOSED',
-      stats: transit.stats,
+      state: stateLabel(transit),
+      stats: transit?.stats || {},
     },
   };
 }
