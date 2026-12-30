@@ -28,14 +28,23 @@ export function rejectUnsafeQuery(req, res, next) {
 }
 
 function stripUnsafeKeys(value, depth = 0) {
-  if (!value || typeof value !== 'object' || depth > 6) return;
+  if (!value || typeof value !== 'object' || depth > 6) return false;
+  let removed = false;
   for (const key of Object.keys(value)) {
     if (FORBIDDEN_KEY.test(key)) {
       delete value[key];
+      removed = true;
       continue;
     }
-    stripUnsafeKeys(value[key], depth + 1);
+    const child = value[key];
+    if (child && typeof child === 'object' && stripUnsafeKeys(child, depth + 1)) {
+      removed = true;
+      if (!Array.isArray(child) && Object.keys(child).length === 0) {
+        delete value[key];
+      }
+    }
   }
+  return removed;
 }
 
 /**

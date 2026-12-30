@@ -41,12 +41,16 @@ describe('stripUnsafeBodyKeys', () => {
 
   it('removes __proto__ and constructor keys', () => {
     const req = {
-      body: { data: { __proto__: { polluted: true }, constructor: { prototype: {} } } },
+      body: JSON.parse(
+        '{"data":{"__proto__":{"polluted":true},"constructor":{"prototype":{}},"name":"ok"}}'
+      ),
     };
     const res = mockRes();
     stripUnsafeBodyKeys(req, res, mockNext);
-    expect(req.body.data.__proto__).toBeUndefined();
-    expect(req.body.data.constructor).toBeUndefined();
+    expect(Object.hasOwn(req.body.data, '__proto__')).toBe(false);
+    expect(Object.hasOwn(req.body.data, 'constructor')).toBe(false);
+    expect(req.body.data.name).toBe('ok');
+    expect({}.polluted).toBeUndefined();
   });
 
   it('removes nested $ operator keys', () => {
