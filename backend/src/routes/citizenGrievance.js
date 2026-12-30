@@ -189,16 +189,11 @@ router.post(
         ...(photoUrl ? { photoUrl } : {}),
       };
 
-      const telemetryEvent = await TelemetryEvent.create({
-        eventId: `citizen-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        sourceType: 'CITIZEN_311',
-        cityCode,
-        h3Index,
-        latitude,
-        longitude,
-        observedAt: reportedAt,
-        rawPayload,
-      });
+      // Use the standardized ingestion helper to ensure the report
+      // is deduplicated, indexed, and triggers immediate risk recalculation.
+      const { ingest } = await import('./telemetry.js');
+      const { event, cell } = await ingest('CITIZEN_311', rawPayload);
+      const telemetryEvent = event;
 
       await ingestTelemetryEvent('CITIZEN_311', cityCode || 'unknown');
 
