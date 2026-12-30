@@ -26,17 +26,16 @@
 
 import express from 'express';
 import * as h3 from 'h3-js';
-import { rateLimit } from 'express-rate-limit';
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { body, query } from 'express-validator';
 import { TelemetryEvent } from '../models/TelemetryEvent.js';
 import { Incident } from '../models/Incident.js';
-import { User } from '../models/User.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { protect, authorize } from '../middleware/auth.js';
 import { safeUrl } from '../middleware/security.js';
 import { cityScope } from '../utils/cityScope.js';
 import { requireValidInput } from '../middleware/validate.js';
-import { ingestTelemetryEvent, dropTelemetryEvent } from '../middleware/metrics.js';
+import { ingestTelemetryEvent } from '../middleware/metrics.js';
 
 const router = express.Router();
 
@@ -57,7 +56,7 @@ const grievanceLimiter = rateLimit({
   keyGenerator: (req) => {
     // Prefer phone number if provided, otherwise IP.
     const phone = (req.body && req.body.phone) || '';
-    return phone ? `phone:${phone}` : `ip:${req.ip}`;
+    return phone ? `phone:${phone}` : ipKeyGenerator(req.ip);
   },
   message: { message: 'Too many grievance submissions. Please try again later.' },
 });
@@ -116,27 +115,27 @@ router.post(
       .isFloat({ min: -180, max: 180 })
       .withMessage('Valid longitude is required.'),
     body('phone')
-      .optional()
+      .optional({ checkFalsy: true })
       .trim()
       .isMobilePhone('any')
       .withMessage('A valid phone number is required.'),
     body('photoUrl')
-      .optional()
+      .optional({ checkFalsy: true })
       .custom((value) => {
         if (!value) return true;
         return safeUrl(value) !== null;
       })
       .withMessage('Photo URL must be a valid http(s) link.'),
     body('category')
-      .optional()
+      .optional({ checkFalsy: true })
       .trim()
       .isLength({ max: 50 }),
     body('severity')
-      .optional()
+      .optional({ checkFalsy: true })
       .isIn(['low', 'medium', 'high', 'critical'])
       .withMessage('Severity must be low, medium, high, or critical.'),
     body('sourceChannel')
-      .optional()
+      .optional({ checkFalsy: true })
       .isIn(['whatsapp', 'app', 'web', 'sms', 'call'])
       .withMessage('Invalid source channel.'),
   ],

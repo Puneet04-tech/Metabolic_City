@@ -7,6 +7,7 @@ import CellDetail from '../components/Operator/CellDetail';
 import CellList from '../components/Operator/CellList';
 import LensFilter from '../components/Operator/LensFilter';
 import ForecastModelPanel from '../components/Operator/ForecastModelPanel';
+import MfaPanel from '../components/Admin/MfaPanel';
 import LiveAlerts from '../components/Operator/LiveAlerts';
 import PendingApprovals from '../components/Operator/PendingApprovals';
 import ReportVerificationPanel from '../components/Operator/ReportVerificationPanel';
@@ -331,6 +332,7 @@ export default function OperatorConsole() {
           <LiveAlerts alerts={alerts} threshold={threshold} onSelect={selectAlert} />
           <ReportVerificationPanel alerts={alerts} onSelect={selectAlert} />
           <ForecastModelPanel accuracy={forecastAccuracy} />
+          <MfaPanel />
           <PendingApprovals />
         </div>
 

@@ -15,10 +15,12 @@
  *   PORT                    — Backend port (default: 5000)
  */
 
+import 'dotenv/config';
 import mongoose from 'mongoose';
 import { connectDB } from '../src/config/db.js';
 import { getCircuitStatus } from '../src/middleware/circuitBreaker.js';
-import { getSchedulerStatus } from '../src/services/backgroundScheduler.js';
+import { ServiceLease } from '../src/models/ServiceLease.js';
+import { LEASE_KEY } from '../src/services/backgroundScheduler.js';
 import { getPipelineStatus } from '../src/services/dataPipeline.js';
 
 const MONGODB_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
@@ -67,10 +69,10 @@ async function main() {
   // 3. Circuit breakers
   try {
     const circuitStatus = getCircuitStatus();
-    const circuits = circuitStatus.circuits || {};
     let openCount = 0;
-    for (const [name, state] of Object.entries(circuits)) {
-      if (state === 'open' || state === 'OPEN') {
+    for (const [name, info] of Object.entries(circuitStatus)) {
+      const state = String(info?.state || 'Closed');
+      if (state.toLowerCase() === 'open') {
         openCount++;
         fail(`Circuit breaker '${name}' is OPEN.`);
       } else {
@@ -78,26 +80,23 @@ async function main() {
       }
     }
     if (openCount === 0) {
-      pass('All circuit breakers are closed.');
+      pass('No circuit breaker is open.');
     }
   } catch (error) {
     warn(`Could not read circuit breaker status: ${error.message}`);
   }
 
-  // 4. Background scheduler / service lease
+  // 4. Background scheduler lease (stored in MongoDB by the web service)
   try {
-    const scheduler = getSchedulerStatus();
-    const owner = scheduler.leaseOwner || '(none)';
-    const isLeader = scheduler.isLeader || false;
-    if (isLeader) {
-      pass(`This instance owns the scheduler lease (${owner}).`);
-    } else if (owner) {
-      warn(`Scheduler lease owned by another instance: ${owner}. Standby mode.`);
+    const lease = await ServiceLease.findOne({ key: LEASE_KEY }).lean();
+    const now = new Date();
+    if (lease && lease.expiresAt && new Date(lease.expiresAt) > now) {
+      pass(`Scheduler lease is held by ${lease.holderId} until ${new Date(lease.expiresAt).toISOString()}.`);
     } else {
-      warn('No scheduler lease owner — background jobs may not run.');
+      warn('No active scheduler lease — background jobs may not run.');
     }
   } catch (error) {
-    warn(`Could not read scheduler status: ${error.message}`);
+    warn(`Could not read scheduler lease: ${error.message}`);
   }
 
   // 5. Pipeline status

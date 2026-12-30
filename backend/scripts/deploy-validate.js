@@ -14,7 +14,7 @@
  * No npm dependencies — pure Node.js only.
  */
 
-import { createHash } from 'node:crypto';
+import 'dotenv/config';
 import { URL } from 'node:url';
 
 let failures = 0;
@@ -145,7 +145,7 @@ async function main() {
 
   // --- Weather (IMD) ---
   console.log('\n--- IMD weather feed ---');
-  const imdEnabled = process.env.IMD_ENABLED !== 'false';
+  const imdEnabled = process.env.IMD_ENABLED === 'true';
   if (imdEnabled) {
     optional('IMD_API_BASE_URL', process.env.IMD_API_BASE_URL);
     optional('IMD_API_KEY', process.env.IMD_API_KEY);

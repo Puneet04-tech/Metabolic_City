@@ -80,7 +80,7 @@ const readRefreshCookie = (req) => {
   return value ? decodeURIComponent(value.slice('metabolic_city_refresh='.length)) : null;
 };
 
-const issueSession = async (res, user) => {
+export const issueSession = async (res, user) => {
   const access = createToken(user, 'access', ACCESS_TOKEN_TTL);
   const refresh = createToken(user, 'refresh', REFRESH_TOKEN_TTL);
   await persistSession(user, access.tokenId, new Date(Date.now() + ACCESS_TOKEN_MS));
@@ -147,6 +147,8 @@ const sanitizeUser = (user) => ({
   adminId: user.adminId,
   organization: user.organization || 'Metabolic City',
   jurisdiction: user.jurisdiction || user.cityCode,
+  wards: user.wards || [],
+  departments: user.departments || [],
   createdAt: user.createdAt,
   updatedAt: user.updatedAt,
 });

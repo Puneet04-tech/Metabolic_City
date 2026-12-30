@@ -1,4 +1,6 @@
+import 'dotenv/config';
 import { fetchWeatherForAllCities, fetchWeatherObservations, getWeatherSnapshot, weatherToTelemetry } from './weatherServiceMultiProvider.js';
+import { fetchWeatherForAllCitiesFromImd, isImdEnabled } from './imdWeatherService.js';
 import { generateTransitTelemetryEvents } from './transitService.js';
 import { TelemetryEvent } from '../models/TelemetryEvent.js';
 import { processTelemetryToCells, normalizeCoordinates, H3_RESOLUTION } from '../engine/risk.js';
@@ -207,7 +209,14 @@ export async function runDataPipeline() {
     
     while (weatherRetryCount < maxWeatherRetries) {
       try {
-        weatherData = await fetchWeatherForAllCities();
+        if (isImdEnabled()) {
+          const cityCoords = Object.fromEntries(
+            cities.map((name) => [name, getCity(name)]).filter(([, coords]) => coords)
+          );
+          weatherData = await fetchWeatherForAllCitiesFromImd(cityCoords);
+        } else {
+          weatherData = await fetchWeatherForAllCities();
+        }
         const successfulCities = Object.keys(weatherData).filter(city => weatherData[city] !== null);
         if (successfulCities.length > 0) {
           console.log(`[pipeline] Weather fetch successful for ${successfulCities.length}/${cities.length} cities`);

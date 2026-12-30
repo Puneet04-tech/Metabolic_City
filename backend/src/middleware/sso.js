@@ -5,41 +5,28 @@
  * directory (Keycloak, Azure AD, Okta, or any OIDC-compliant IdP) instead of
  * maintaining a separate password store inside Metabolic City.
  *
- * Design (additive, no breaking changes):
- *   - New route module: /api/auth/sso/*  (register alongside /api/auth/*)
- *   - Discovers OIDC provider metadata from well-known URL
- *   - Authorization Code Flow with PKCE
- *   - Validates ID token signature using the provider's JWKS endpoint
- *   - Maps OIDC claims (sub, email, city/jurisdiction, roles) to Metabolic City
- *     User records and issues our existing JWT access + refresh tokens
- *   - Falls back to password auth for field crews who don't have SSO accounts
- *   - All env-var driven; disabled by default until SSO_* vars are configured
- *
  * Environment variables:
  *   SSO_ENABLED                 "true" to activate SSO routes
  *   SSO_ISSUER                  OIDC issuer URL (e.g. https://sso.municipality.gov.in)
  *   SSO_CLIENT_ID               Client ID registered with the IdP
  *   SSO_CLIENT_SECRET           Client secret (for confidential clients)
- *   SSO_REDIRECT_URI            Callback URL (e.g. https://api.metabolic-city.gov.in/api/auth/sso/callback)
+ *   SSO_REDIRECT_URI            Callback URL
  *   SSO_SCOPES                  Space-separated scopes (default: openid profile email)
  *   SSO_JURISDICTION_CLAIM      OIDC claim holding city/jurisdiction (default: jurisdiction)
  *   SSO_ROLE_CLAIM              OIDC claim holding user role (default: roles)
  *   SSO_ROLE_MAP                JSON map of IdP role -> Metabolic City role
- *                               (default: {"officer":"operator","field_agent":"field_crew","admin":"administrator"})
  *   SSO_AUTO_REGISTER           "true" to create Metabolic City user on first SSO login
  *   SSO_ALLOW_PASSWORD_FALLBACK "true" to keep password login available alongside SSO
  */
 
 import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { User } from './models/User.js';
-import { TokenSession } from './models/TokenSession.js';
-import { AuditLog } from './models/AuditLog.js';
-import { getJwtSecret } from './middleware/auth.js';
-import { sanitizeUser } from './routes/auth.js';
+import { User } from '../models/User.js';
+import { AuditLog } from '../models/AuditLog.js';
 
 const SSO_ENABLED = process.env.SSO_ENABLED === 'true';
-const SSO_ISSUER = process.env.SSO_ISSUER || '';
+const SSO_ISSUER = (process.env.SSO_ISSUER || '').replace(/\/+$/, '');
 const SSO_CLIENT_ID = process.env.SSO_CLIENT_ID || '';
 const SSO_CLIENT_SECRET = process.env.SSO_CLIENT_SECRET || '';
 const SSO_REDIRECT_URI = process.env.SSO_REDIRECT_URI || '';
@@ -66,14 +53,13 @@ try {
   // Keep default mapping if env var is malformed.
 }
 
-// In-memory PKCE state store (Redis replacement for multi-instance is noted in comments).
-// Production deployments should back this with Redis so multiple API instances share state.
+// In-memory PKCE state store. Production deployments must back this with Redis
+// so multiple API instances share state.
 const pkceStates = new Map();
-const PKCE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const PKCE_TTL_MS = 10 * 60 * 1000;
 
-function setPkce(state, payload) {
+export function setPkce(state, payload) {
   pkceStates.set(state, { ...payload, createdAt: Date.now() });
-  // Cleanup expired entries occasionally.
   if (pkceStates.size > 1000) {
     const now = Date.now();
     for (const [key, value] of pkceStates.entries()) {
@@ -82,7 +68,7 @@ function setPkce(state, payload) {
   }
 }
 
-function getPkce(state) {
+export function getPkce(state) {
   const entry = pkceStates.get(state);
   if (!entry) return null;
   if (Date.now() - entry.createdAt > PKCE_TTL_MS) {
@@ -92,14 +78,37 @@ function getPkce(state) {
   return entry;
 }
 
-function deletePkce(state) {
+export function deletePkce(state) {
   pkceStates.delete(state);
 }
 
-// JWKS cache: kid -> { kty, use, alg, n, e } (RSA public key parts)
+// OIDC discovery document cache.
+let discoveryCache = null;
+let discoveryFetchedAt = 0;
+const DISCOVERY_TTL_MS = 60 * 60 * 1000;
+
+export async function fetchDiscovery() {
+  if (discoveryCache && Date.now() - discoveryFetchedAt < DISCOVERY_TTL_MS) {
+    return discoveryCache;
+  }
+  if (!SSO_ISSUER) throw new Error('SSO_ISSUER is not configured.');
+  const response = await fetch(`${SSO_ISSUER}/.well-known/openid-configuration`);
+  if (!response.ok) {
+    throw new Error(`OIDC discovery failed with HTTP ${response.status}.`);
+  }
+  const document = await response.json();
+  if (!document.issuer || !document.jwks_uri) {
+    throw new Error('OIDC discovery document is missing issuer or jwks_uri.');
+  }
+  discoveryCache = document;
+  discoveryFetchedAt = Date.now();
+  return document;
+}
+
+// JWKS cache: kid -> JWK.
 const jwksCache = new Map();
 let jwksLastFetched = 0;
-const JWKS_TTL_MS = 60 * 60 * 1000; // 1 hour
+const JWKS_TTL_MS = 60 * 60 * 1000;
 
 async function fetchJwks(jwksUri) {
   const now = Date.now();
@@ -110,56 +119,18 @@ async function fetchJwks(jwksUri) {
     const response = await fetch(jwksUri);
     if (!response.ok) throw new Error(`JWKS fetch failed: ${response.status}`);
     const jwks = await response.json();
-    const keys = new Map();
+    jwksCache.clear();
     for (const key of jwks.keys || []) {
       if (key.kty === 'RSA' && key.kid && key.n && key.e) {
-        keys.set(key.kid, key);
+        jwksCache.set(key.kid, key);
       }
     }
-    jwksCache.clear();
-    for (const [kid, key] of keys) jwksCache.set(kid, key);
     jwksLastFetched = now;
     return jwksCache;
   } catch (error) {
     console.error('[SSO] JWKS fetch error:', error.message);
-    return jwksCache.size ? jwksCache : new Map();
+    return jwksCache;
   }
-}
-
-function base64UrlToBuffer(input) {
-  let base64 = input.replace(/-/g, '+').replace(/_/g, '/');
-  while (base64.length % 4) base64 += '=';
-  return Buffer.from(base64, 'base64');
-}
-
-function rsaPublicKeyFromJwk(jwk) {
-  // Build a PEM-formatted RSA public key from JWK n/e parameters.
-  const n = base64UrlToBuffer(jwk.n);
-  const e = base64UrlToBuffer(jwk.e);
-
-  // DER-encoded RSAPublicKey: SEQUENCE { SEQUENCE { OID rsaEncryption, NULL }, BIT STRING { SEQUENCE { INTEGER n, INTEGER e } } }
-  const seqLen = (n.length + e.length + 4); // approximate for encoding
-  const innerSeq = Buffer.concat([
-    Buffer.from([0x30, 0x0d]), // SEQUENCE, length 13
-    Buffer.from([0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01]), // OID rsaEncryption
-    Buffer.from([0x05, 0x00]), // NULL
-  ]);
-  const innerBitString = Buffer.concat([
-    Buffer.from([0x30, n.length + e.length + 4]), // SEQUENCE
-    Buffer.from([0x02, n.length]), n,
-    Buffer.from([0x02, e.length]), e,
-  ]);
-  const bitString = Buffer.concat([Buffer.from([0x00]), innerBitString]);
-  const outerSeq = Buffer.concat([
-    Buffer.from([0x30]), // SEQUENCE indefinite
-    innerSeq,
-    bitString,
-    Buffer.from([0x00, 0x00]), // end-of-contents
-  ]);
-
-  const der = Buffer.concat([outerSeq]);
-  const pem = der.toString('base64').match(/.{1,64}/g).join('\n');
-  return `-----BEGIN PUBLIC KEY-----\n${pem}\n-----END PUBLIC KEY-----\n`;
 }
 
 /**
@@ -167,37 +138,29 @@ function rsaPublicKeyFromJwk(jwk) {
  * Returns the decoded payload or throws.
  */
 export async function verifyIdToken(idToken) {
-  const parts = idToken.split('.');
+  const parts = String(idToken || '').split('.');
   if (parts.length !== 3) throw new Error('Malformed ID token.');
 
   let header;
   try {
-    header = JSON.parse(Buffer.from(parts[0], 'base64').toString('utf8'));
+    header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
   } catch {
     throw new Error('Malformed ID token header.');
   }
+  if (header.alg !== 'RS256') throw new Error('Unsupported ID token algorithm.');
 
-  const jwks = await fetchJwks(`${SSO_ISSUER}/.well-known/jwks.json`);
-  const jwk = jwks.get(header.kid);
+  const discovery = await fetchDiscovery();
+  const jwks = await fetchJwks(discovery.jwks_uri);
+  const jwk = jwks.get(header.kid) || (jwks.size === 1 ? [...jwks.values()][0] : null);
   if (!jwk) throw new Error('No matching JWK found for token.');
 
-  const publicKey = rsaPublicKeyFromJwk(jwk);
-
-  const decoded = jwt.verify(idToken, publicKey, {
+  const publicKey = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+  return jwt.verify(idToken, publicKey, {
     algorithms: ['RS256'],
     audience: SSO_CLIENT_ID,
-    issuer: SSO_ISSUER,
+    issuer: discovery.issuer,
+    clockTolerance: 60,
   });
-
-  // OIDC standard claims validation.
-  const now = Math.floor(Date.now() / 1000);
-  if (decoded.exp && decoded.exp < now) throw new Error('ID token expired.');
-  if (decoded.iat && decoded.iat > now + 60) throw new Error('ID token issued in the future.');
-  if (decoded.nonce) {
-    // Nonce should match the authorization request; verified at callback time.
-  }
-
-  return decoded;
 }
 
 /**
@@ -217,8 +180,7 @@ export async function mapOidcClaimsToUser(claims) {
   if (!email) throw new Error('OIDC claim missing email.');
   if (!jurisdiction) throw new Error('OIDC claim missing jurisdiction/city.');
 
-  // Determine role from mapped IdP roles.
-  let role = 'operator'; // default least-privilege
+  let role = 'operator';
   for (const r of roles) {
     const mapped = roleMap[r.toLowerCase()];
     if (mapped) {
@@ -227,19 +189,21 @@ export async function mapOidcClaimsToUser(claims) {
     }
   }
 
-  // Try to find existing user by email first (SSO users often already exist).
+  // User.findOne normalizes email lookups to the encrypted emailHash.
   let user = await User.findOne({ email });
   if (!user && SSO_AUTO_REGISTER) {
-    // Auto-register: create a Metabolic City account linked to this SSO identity.
+    // SSO accounts have no usable password. Store a random hash so password
+    // login cannot match.
+    const randomPassword = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
     user = await User.create({
-      name: String(claims.name || claims.email.split('@')[0] || 'SSO User'),
+      name: String(claims.name || email.split('@')[0] || 'SSO User'),
       email,
       cityCode: jurisdiction,
       jurisdiction,
       role,
       organization: claims.organization || 'Municipal Corporation',
       active: true,
-      password: '', // SSO users have no password; password login is disabled for them
+      password: randomPassword,
       staffId: String(claims.staffId || claims.employeeId || sub),
     });
     await AuditLog.create({
@@ -256,7 +220,6 @@ export async function mapOidcClaimsToUser(claims) {
     throw new Error('No Metabolic City account found for this SSO identity. Contact your administrator.');
   }
 
-  // Update jurisdiction/role if they changed in the IdP.
   if (user.jurisdiction !== jurisdiction || user.role !== role) {
     await User.updateOne(user._id, { $set: { jurisdiction, role } });
     user.jurisdiction = jurisdiction;
@@ -267,24 +230,19 @@ export async function mapOidcClaimsToUser(claims) {
 }
 
 /**
- * Issue Metabolic City JWT session (access + refresh) for an SSO-authenticated user.
+ * Issue Metabolic City JWT session (access + refresh) for an SSO user.
  */
 export async function issueMetabolicCitySession(res, user) {
-  const { issueSession } = await import('./routes/auth.js');
-  const token = await issueSession(res, user);
-  return token;
+  const { issueSession } = await import('../routes/auth.js');
+  return issueSession(res, user);
 }
 
-/**
- * SSO middleware: true when SSO is configured and enabled.
- */
+/** SSO middleware: true when SSO is configured and enabled. */
 export function ssoEnabled() {
   return SSO_ENABLED && Boolean(SSO_ISSUER && SSO_CLIENT_ID && SSO_REDIRECT_URI);
 }
 
-/**
- * SSO config summary (for frontend to decide whether to show SSO button).
- */
+/** SSO config summary (for frontend to decide whether to show SSO button). */
 export function getSsoConfig() {
   return {
     enabled: ssoEnabled(),
@@ -292,11 +250,13 @@ export function getSsoConfig() {
     redirectUri: SSO_REDIRECT_URI || null,
     autoRegister: SSO_AUTO_REGISTER,
     allowPasswordFallback: SSO_ALLOW_PASSWORD_FALLBACK,
+    loginUrl: ssoEnabled() ? '/api/auth/sso/authorize' : null,
   };
 }
 
 export default {
   verifyIdToken,
+  fetchDiscovery,
   mapOidcClaimsToUser,
   issueMetabolicCitySession,
   ssoEnabled,

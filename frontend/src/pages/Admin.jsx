@@ -5,6 +5,7 @@ import AdminNav from '../components/Admin/AdminNav';
 import EnvCheckPanel from '../components/Admin/EnvCheckPanel';
 import PerformancePanel from '../components/Admin/PerformancePanel';
 import QrPanel from '../components/Admin/QrPanel';
+import MfaPanel from '../components/Admin/MfaPanel';
 import ThresholdForm from '../components/Admin/ThresholdForm';
 import UsersPanel from '../components/Admin/UsersPanel';
 import { getStoredUser } from '../api.js';
@@ -15,6 +16,7 @@ import styles from './Admin.module.css';
 const SECTIONS = [
   { id: 'thresholds', label: 'Risk thresholds' },
   { id: 'users', label: 'Users' },
+  { id: 'mfa', label: 'Security' },
   { id: 'qr', label: 'QR codes' },
   { id: 'system', label: 'System performance' },
   { id: 'env', label: 'Env check' },
@@ -53,6 +55,7 @@ export default function Admin() {
         <div className={styles.content}>
           {section === 'thresholds' ? <ThresholdForm /> : null}
           {section === 'users' ? <UsersPanel /> : null}
+          {section === 'mfa' ? <MfaPanel /> : null}
           {section === 'qr' ? <QrPanel cityCode={user.cityCode} /> : null}
           {section === 'system' ? <PerformancePanel /> : null}
           {section === 'env' ? <EnvCheckPanel /> : null}

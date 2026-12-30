@@ -31,6 +31,16 @@ export const ROUTES = [
     nav: null,
   },
   {
+    id: 'sso-callback',
+    path: '/sso-callback',
+    title: 'Municipal SSO | Metabolic City',
+    description: 'Completing municipal single sign-on.',
+    public: true,
+    roles: null,
+    nav: null,
+    hidden: true,
+  },
+  {
     id: 'signup',
     path: '/signup',
     title: 'Create account | Metabolic City',

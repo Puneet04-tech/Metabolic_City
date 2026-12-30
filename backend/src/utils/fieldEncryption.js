@@ -56,6 +56,8 @@ function deriveEncryptionKey(keyVersion) {
 export function encryptField(value) {
   if (value === null || value === undefined || value === '') return value;
   if (typeof value !== 'string') value = String(value);
+  // Already encrypted (for example, a field that was loaded and saved again).
+  if (value.startsWith('enc:')) return value;
   if (!MASTER_KEY) {
     // Encryption key not configured: store plaintext and log a warning once.
     console.warn(
@@ -163,6 +165,17 @@ export function isEncryptionEnabled() {
 }
 
 /**
+ * Deterministic lookup hash for an encrypted field. Queries cannot compare a
+ * random-IV ciphertext, so encrypted lookup fields also store this hash.
+ */
+export function lookupHash(value) {
+  if (value === null || value === undefined) return undefined;
+  const normalized = String(value).trim().toLowerCase();
+  if (!normalized) return undefined;
+  return crypto.createHash('sha256').update(normalized).digest('hex');
+}
+
+/**
  * Get the current key version for audit/metadata purposes.
  */
 export function getKeyVersion() {
@@ -175,5 +188,6 @@ export default {
   encryptObject,
   decryptObject,
   isEncryptionEnabled,
+  lookupHash,
   getKeyVersion,
 };

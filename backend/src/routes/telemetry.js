@@ -12,6 +12,7 @@ import { buildEventIdentity } from '../services/eventProvenance.js';
 import { rateLimit } from 'express-rate-limit';
 import { addTelemetryEvent } from '../queues/telemetryQueue.js';
 import { safeUrl } from '../middleware/security.js';
+import { enforcePermission, ACTIONS } from '../middleware/rbac.js';
 import { cityScope } from '../utils/cityScope.js';
 
 const router = express.Router();
@@ -169,14 +170,14 @@ const coordValidators = [
 ];
 
 // POST /api/v1/telemetry/transit
-router.post('/transit', protect, authorize('operator', 'admin'), coordValidators, (req, res) => {
+router.post('/transit', protect, authorize('operator', 'admin'), enforcePermission(ACTIONS.VIEW_TELEMETRY), coordValidators, (req, res) => {
   const message = validationMessage(req);
   if (message) return res.status(422).json({ accepted: false, message });
   return handleIngest('GTFS_TRANSIT', req.body || {}, res);
 });
 
 // POST /api/v1/telemetry/weather
-router.post('/weather', protect, authorize('operator', 'admin'), coordValidators, (req, res) => {
+router.post('/weather', protect, authorize('operator', 'admin'), enforcePermission(ACTIONS.VIEW_TELEMETRY), coordValidators, (req, res) => {
   const message = validationMessage(req);
   if (message) return res.status(422).json({ accepted: false, message });
   return handleIngest('WEATHER_API', req.body || {}, res);
@@ -186,7 +187,7 @@ router.post('/weather', protect, authorize('operator', 'admin'), coordValidators
 // as it now supports auto-incident creation and municipal RBAC/Wards.
 
 // POST /api/v1/telemetry/batch - Bulk ingestion for survey or high frequency data
-router.post('/batch', protect, authorize('operator', 'admin'), async (req, res) => {
+router.post('/batch', protect, authorize('operator', 'admin'), enforcePermission(ACTIONS.VIEW_TELEMETRY), async (req, res) => {
   const items = Array.isArray(req.body?.events) ? req.body.events : [];
   if (!items.length || items.length > 200) {
     return res.status(422).json({ message: 'events must be an array of 1 to 200 items.' });
@@ -294,6 +295,7 @@ router.get(
   '/events',
   protect,
   authorize('operator', 'field', 'admin'),
+  enforcePermission(ACTIONS.VIEW_TELEMETRY),
   [
     query('limit').optional().isInt({ min: 1, max: 500 }).toInt(),
     query('sourceType').optional().isString(),
@@ -333,7 +335,7 @@ router.get(
 );
 
 // GET /api/v1/telemetry/stats
-router.get('/stats', protect, authorize('operator', 'admin'), async (req, res, next) => {
+router.get('/stats', protect, authorize('operator', 'admin'), enforcePermission(ACTIONS.VIEW_TELEMETRY), async (req, res, next) => {
   try {
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const match = { observedAt: { $gte: oneDayAgo }, ...cityScope(req.user) };

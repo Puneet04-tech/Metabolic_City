@@ -9,6 +9,7 @@ import { User } from '../models/User.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { isSameCity, getCityCodeVariants } from '../services/cityConfig.js';
 import { auditScope } from '../utils/cityScope.js';
+import { importWardBoundary, getWardsForCity, deactivateWard } from '../services/wardMapping.js';
 
 const router = express.Router();
 
@@ -195,6 +196,101 @@ router.get('/audit-logs', protect, authorize('admin'), async (req, res, next) =>
       .lean();
 
     return res.json({ count: logs.length, logs });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// PATCH /api/v1/admin/users/:userId/scope - Assign municipal wards/departments
+router.patch('/users/:userId/scope', protect, authorize('admin'), async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.userId)) {
+      return res.status(422).json({ message: 'Invalid user ID format.' });
+    }
+    const target = await User.findById(req.params.userId);
+    if (!target || (target.cityCode && req.user.cityCode && !isSameCity(target.cityCode, req.user.cityCode))) {
+      return res.status(404).json({ message: 'User not found.' });
+    }
+    const toList = (value, max) => {
+      if (value === undefined) return undefined;
+      if (!Array.isArray(value)) throw new Error('wards and departments must be arrays of strings.');
+      return value.map((item) => String(item).trim()).filter(Boolean).slice(0, max);
+    };
+    const wards = toList(req.body?.wards, 200);
+    const departments = toList(req.body?.departments, 20);
+    if (wards === undefined && departments === undefined) {
+      return res.status(422).json({ message: 'Provide wards and/or departments.' });
+    }
+    const patch = {};
+    if (wards !== undefined) patch.wards = wards;
+    if (departments !== undefined) patch.departments = departments;
+    const result = await User.updateOne({ _id: req.params.userId }, { $set: patch });
+    await AuditLog.create({
+      actorId: req.user._id,
+      action: 'USER_SCOPE_UPDATED',
+      entityType: 'user',
+      entityId: req.params.userId,
+      metadata: patch,
+    });
+    return res.json({ updated: result.modifiedCount === 1, ...patch });
+  } catch (error) {
+    return res.status(422).json({ message: error.message });
+  }
+});
+
+// GET /api/v1/admin/wards - List mapped municipal wards
+router.get('/wards', protect, authorize('admin', 'operator'), async (req, res, next) => {
+  try {
+    const cityCode = req.query.cityCode || req.user.cityCode;
+    const wards = await getWardsForCity(String(cityCode));
+    return res.json({ count: wards.length, wards });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// POST /api/v1/admin/wards/import - Import a GeoJSON ward boundary as H3 cells
+router.post('/wards/import', protect, authorize('admin'), async (req, res, next) => {
+  try {
+    const { geojson, wardCode, wardName, cityCode, department } = req.body || {};
+    if (!geojson || !wardCode || !wardName || !cityCode) {
+      return res.status(422).json({ message: 'geojson, wardCode, wardName and cityCode are required.' });
+    }
+    const geometry = geojson.geometry || geojson;
+    if (!geometry || !['Polygon', 'MultiPolygon'].includes(geometry.type)) {
+      return res.status(422).json({ message: 'geojson must be a Polygon or MultiPolygon.' });
+    }
+    const ward = await importWardBoundary(geojson, {
+      wardCode: String(wardCode).trim(),
+      wardName: String(wardName).trim(),
+      cityCode: String(cityCode).trim(),
+      department: department ? String(department).trim() : null,
+      source: 'admin-import',
+    });
+    await AuditLog.create({
+      actorId: req.user._id,
+      action: 'WARD_BOUNDARY_IMPORTED',
+      entityType: 'ward',
+      entityId: ward.wardCode,
+      metadata: { cityCode: ward.cityCode, cells: ward.h3Cells?.length || 0 },
+    });
+    return res.status(201).json({ ward: { wardCode: ward.wardCode, wardName: ward.wardName, cityCode: ward.cityCode, h3CellCount: ward.h3Cells?.length || 0 } });
+  } catch (error) {
+    return res.status(422).json({ message: error.message });
+  }
+});
+
+// DELETE /api/v1/admin/wards/:wardCode - Deactivate a ward mapping
+router.delete('/wards/:wardCode', protect, authorize('admin'), async (req, res, next) => {
+  try {
+    await deactivateWard(String(req.params.wardCode));
+    await AuditLog.create({
+      actorId: req.user._id,
+      action: 'WARD_BOUNDARY_DEACTIVATED',
+      entityType: 'ward',
+      entityId: String(req.params.wardCode),
+    });
+    return res.json({ deactivated: true });
   } catch (error) {
     return next(error);
   }

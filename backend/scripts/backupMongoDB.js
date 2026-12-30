@@ -16,6 +16,7 @@
  * Requires: mongodump available on PATH.
  */
 
+import 'dotenv/config';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,23 +38,29 @@ function log(message) {
   console.log(`[${new Date().toISOString()}] ${message}`);
 }
 
+// File format: 12-byte IV + 16-byte GCM auth tag + ciphertext.
 function encryptFile(inputPath, outputPath) {
-  if (!MASTER_KEY) return false;
-  const key = crypto.scryptSync(MASTER_KEY, 'metabolic-city-backup', 32);
-  const iv = crypto.randomBytes(16);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const input = fs.createReadStream(inputPath);
-  const output = fs.createWriteStream(outputPath);
-
-  output.write(iv);
-  input.pipe(cipher).pipe(output);
-
+  if (!MASTER_KEY) return Promise.resolve(false);
   return new Promise((resolve, reject) => {
-    output.on('finish', () => {
-      fs.unlinkSync(inputPath); // remove unencrypted temp
-      resolve(true);
+    const key = crypto.scryptSync(MASTER_KEY, 'metabolic-city-backup', 32);
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const chunks = [];
+    const input = fs.createReadStream(inputPath);
+    input.on('data', (chunk) => chunks.push(cipher.update(chunk)));
+    input.on('error', reject);
+    cipher.on('error', reject);
+    input.on('end', () => {
+      try {
+        chunks.push(cipher.final());
+        const tag = cipher.getAuthTag();
+        fs.writeFileSync(outputPath, Buffer.concat([iv, tag, ...chunks]));
+        fs.unlinkSync(inputPath); // remove unencrypted temp
+        resolve(true);
+      } catch (error) {
+        reject(error);
+      }
     });
-    output.on('error', reject);
   });
 }
 

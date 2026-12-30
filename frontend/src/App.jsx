@@ -14,6 +14,7 @@ import RouteError from './components/system/RouteError.jsx';
 // Route-level code splitting: each surface is fetched when it is first opened.
 const SignIn = lazy(() => import('./pages/SignIn.jsx'));
 const SignUp = lazy(() => import('./pages/SignUp.jsx'));
+const SsoCallback = lazy(() => import('./pages/SsoCallback.jsx'));
 const OperatorConsole = lazy(() => import('./pages/OperatorConsole.jsx'));
 const FieldTasks = lazy(() => import('./pages/FieldTasks.jsx'));
 const FieldTaskDetail = lazy(() => import('./pages/FieldTaskDetail.jsx'));
@@ -56,6 +57,7 @@ export default function App() {
         <Route path="/" element={withFrame('home', <Landing />)} />
         <Route path="/login" element={withFrame('login', <SignIn />)} />
         <Route path="/signup" element={withFrame('signup', <SignUp />)} />
+        <Route path="/sso-callback" element={withFrame('sso-callback', <SsoCallback />)} />
         <Route path="/citizen-report" element={withFrame('citizen-report', <CitizenReport />)} />
         <Route path="/role-home" element={withFrame('home', <RoleHome />)} />
 

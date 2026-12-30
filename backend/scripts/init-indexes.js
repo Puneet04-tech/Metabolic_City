@@ -23,6 +23,7 @@
  *   MONGODB_DB_NAME    — Database name (default: metabolic_city)
  */
 
+import 'dotenv/config';
 import mongoose from 'mongoose';
 import { ensureUserIndexes } from '../src/models/User.js';
 import { ensureMfaIndexes } from '../src/models/MfaDevice.js';

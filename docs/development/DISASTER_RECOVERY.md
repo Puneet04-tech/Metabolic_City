@@ -83,19 +83,15 @@ backups and one weekly full backup for 90 days.
 **Prerequisites:** `mongorestore` available, backup directory present, and
 `ENCRYPTION_MASTER_KEY` if the backup was encrypted.
 
-1. Decrypt backup files (if encrypted):
+1. Restore with the restore script. It decrypts `.enc` files (12-byte IV + 16-byte GCM tag + ciphertext) into a temporary folder, then runs `mongorestore`:
    ```bash
-   node -e "
-     const fs = require('fs');
-     const crypto = require('crypto');
-     const key = crypto.scryptSync(process.env.ENCRYPTION_MASTER_KEY, 'metabolic-city-backup', 32);
-     // For each .bson.gz.enc: read iv (16 bytes) + ciphertext, decrypt with AES-256-GCM,
-     // write .bson.gz
-   "
+   MONGODB_URI="mongodb+srv://..." \
+   MONGODB_DB_NAME=metabolic_city \
+   ENCRYPTION_MASTER_KEY="<32+ char master key>" \
+   node scripts/restoreMongoDB.js --backup /backups/daily/backup-<timestamp>
    ```
-   (Or use the restore script step below — see `scripts/restoreMongoDB.js` when available.)
 
-2. Restore:
+2. Or restore an unencrypted backup directly:
    ```bash
    mongorestore --uri="$MONGODB_URI" --db="$MONGODB_DB_NAME" --gzip /backups/daily/backup-<timestamp>/metabolic_city
    ```
@@ -179,6 +175,7 @@ backups and one weekly full backup for 90 days.
 | Script | Purpose | Key env vars |
 |---|---|---|
 | `scripts/backupMongoDB.js` | mongodump + optional AES-256-GCM encryption + rotation | `MONGODB_URI`, `ENCRYPTION_MASTER_KEY`, `BACKUP_RETENTION_DAYS` |
+| `scripts/restoreMongoDB.js` | decrypt backup files and run `mongorestore --drop` | `MONGODB_URI`, `MONGODB_DB_NAME`, `ENCRYPTION_MASTER_KEY` |
 | `scripts/dataRetention.js` | Archive + purge telemetry/incidents/audit logs by age | `TELEMETRY_RETENTION_DAYS`, `INCIDENT_RETENTION_DAYS`, `AUDIT_LOG_RETENTION_DAYS`, `DRY_RUN` |
 | `scripts/deploy-validate.js` | Pre-deployment environment validation | All production env vars |
 | `scripts/init-indexes.js` | Initialize MongoDB indexes (TTL, unique, 2dsphere) | `MONGO_URI`, `MONGODB_DB_NAME` |

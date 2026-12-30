@@ -301,17 +301,11 @@ export async function getWardsForCell(h3Index) {
  * @returns {Object[]} Matching ward documents
  */
 export async function findWardsAtPoint(lat, lng) {
-  return WardBoundary.find({
-    isActive: true,
-    centroid: {
-      $geoWithin: {
-        $geometry: {
-          type: 'Point',
-          coordinates: [lng, lat],
-        },
-      },
-    },
-  }).lean();
+  const cell = geoToH3(lat, lng, H3_RESOLUTION);
+  if (!cell) return [];
+  const wardCodes = await getWardsForCell(cell);
+  if (!wardCodes.length) return [];
+  return WardBoundary.find({ wardCode: { $in: wardCodes }, isActive: true }).lean();
 }
 
 /**

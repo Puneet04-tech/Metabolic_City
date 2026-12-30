@@ -13,6 +13,12 @@
     "data:seed-calibration": "node src/scripts/seedSyntheticTelemetry.js",
     "data:migrate-traffic-provenance": "node src/scripts/migrateTrafficProvenance.js",
     "forecast:train": "node src/scripts/trainForecastModel.js",
+    "data:backup": "node scripts/backupMongoDB.js",
+    "data:restore": "node scripts/restoreMongoDB.js",
+    "data:retention": "node scripts/dataRetention.js",
+    "db:init-indexes": "node scripts/init-indexes.js",
+    "deploy:validate": "node scripts/deploy-validate.js",
+    "ops:healthcheck": "node scripts/production-healthcheck.js",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "worker": "node src/workers/telemetryWorker.js"

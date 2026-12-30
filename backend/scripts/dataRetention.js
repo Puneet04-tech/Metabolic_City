@@ -44,11 +44,18 @@ function log(message) {
 
 async function archiveCollection(db, sourceCollection, archiveCollection, cutoffDate, dateField) {
   if (!ARCHIVE_BEFORE_PURGE) return 0;
-  const result = await db.collection(sourceCollection).aggregate([
+  await db.collection(sourceCollection).aggregate([
     { $match: { [dateField]: { $lt: cutoffDate } } },
-    { $out: archiveCollection },
+    {
+      $merge: {
+        into: archiveCollection,
+        on: '_id',
+        whenMatched: 'replace',
+        whenNotMatched: 'insert',
+      },
+    },
   ]).toArray();
-  return result.length;
+  return db.collection(archiveCollection).countDocuments({ [dateField]: { $lt: cutoffDate } });
 }
 
 async function run() {

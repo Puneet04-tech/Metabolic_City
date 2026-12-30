@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -40,7 +41,6 @@ import internalRoutes from './routes/internal.js';
 import approvalRoutes from './routes/approval.js';
 import ssoRoutes from './routes/sso.js';
 import mfaRoutes from './routes/mfa.js';
-import { requireMfa } from './routes/mfa.js';
 import citizenGrievanceRoutes from './routes/citizenGrievance.js';
 import { redactApprovalUrl } from './services/emailApproval.js';
 import { allowedOrigins, isAllowedOrigin, sameHost, isApprovalFormPost } from './config/origins.js';

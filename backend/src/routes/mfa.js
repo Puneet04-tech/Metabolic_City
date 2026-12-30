@@ -148,18 +148,12 @@ router.post('/enroll', protect, async (req, res) => {
     const hashedCodes = backupCodes.map((code) => hashBackupCode(code));
 
     if (existing) {
-      await MfaDevice.updateOne(
-        { userId: user._id },
-        {
-          $set: {
-            secret,
-            enabled: false,
-            enrolledAt: null,
-            backupCodes: hashedCodes,
-            lastVerifiedAt: null,
-          },
-        }
-      );
+      existing.secret = secret;
+      existing.enabled = false;
+      existing.enrolledAt = null;
+      existing.backupCodes = hashedCodes;
+      existing.lastVerifiedAt = null;
+      await existing.save();
     } else {
       await MfaDevice.create({
         userId: user._id,

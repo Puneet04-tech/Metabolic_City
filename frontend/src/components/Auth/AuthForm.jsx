@@ -5,7 +5,7 @@ import Button from '../ui/Button/Button';
 import FormField from '../ui/FormField/FormField';
 import Input from '../ui/Input/Input';
 import Notice from '../ui/Notice/Notice';
-import { apiRequest, setSession } from '../../api.js';
+import { API_URL, apiRequest, setSession } from '../../api.js';
 import { safeReturnTo } from '../../lib/routes.js';
 import { ROLE_LABELS, ROLES } from '../../lib/roles.js';
 import useAuthNotice from '../../lib/useAuthNotice.js';
@@ -72,6 +72,7 @@ export default function AuthForm({ mode = 'signin' }) {
   const [touched, setTouched] = useState({});
   const [formError, setFormError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [ssoConfig, setSsoConfig] = useState(null);
 
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -103,6 +104,19 @@ export default function AuthForm({ mode = 'signin' }) {
     const element = fieldRefs.current[field];
     if (element && typeof element.focus === 'function') element.focus();
   }, []);
+
+  useEffect(() => {
+    if (isSignUp) return;
+    let cancelled = false;
+    apiRequest('/auth/sso/config', { auth: false })
+      .then((config) => {
+        if (!cancelled && config?.enabled) setSsoConfig(config);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isSignUp]);
 
   const handleSubmit = useCallback(
     async (event) => {
@@ -370,6 +384,12 @@ export default function AuthForm({ mode = 'signin' }) {
       <Button type="submit" variant="primary" loading={submitting} disabled={submitting}>
         {isSignUp ? 'Create account' : 'Sign in'}
       </Button>
+
+      {ssoConfig?.enabled ? (
+        <a className={styles.ssoLink} href={`${API_URL}${ssoConfig.loginUrl}`}>
+          Sign in with municipal SSO
+        </a>
+      ) : null}
     </form>
   );
 }

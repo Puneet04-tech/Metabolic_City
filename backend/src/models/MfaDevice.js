@@ -1,20 +1,12 @@
 /**
  * MFA device model — TOTP (RFC 6238) enrollment for municipal staff.
  *
- * Stores the TOTP secret, backup codes, and enrollment state per user.
- * Used to enforce multi-factor authentication for administrator and
- * dispatch-sensitive roles (operator who can dispatch crews).
- *
- * Fields:
- *   userId        — reference to User (unique)
- *   secret        — base32-encoded TOTP secret (encrypted at rest)
- *   enabled       — whether MFA is actively required for this user
- *   enrolledAt    — timestamp when MFA was enrolled
- *   backupCodes   — array of 8 single-use backup codes (hashed)
- *   lastVerifiedAt — last successful MFA verification timestamp
+ * Stores the TOTP secret (encrypted at rest), hashed backup codes, and
+ * enrollment state per user.
  */
 
 import mongoose from 'mongoose';
+import { encryptField, decryptField } from '../utils/fieldEncryption.js';
 
 const mfaDeviceSchema = new mongoose.Schema(
   {
@@ -49,6 +41,31 @@ const mfaDeviceSchema = new mongoose.Schema(
 );
 
 mfaDeviceSchema.index({ userId: 1 }, { unique: true });
+
+mfaDeviceSchema.pre('save', function (next) {
+  try {
+    if (this.isModified('secret')) {
+      this.secret = encryptField(this.secret);
+    }
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
+
+function decryptDeviceSecret(doc) {
+  if (!doc || typeof doc.secret !== 'string') return;
+  const plain = decryptField(doc.secret);
+  if (plain !== null) doc.secret = plain;
+}
+
+mfaDeviceSchema.post('findOne', function (doc) {
+  decryptDeviceSecret(doc);
+});
+
+mfaDeviceSchema.post('find', function (docs) {
+  for (const doc of docs) decryptDeviceSecret(doc);
+});
 
 export const MfaDevice = mongoose.model('MfaDevice', mfaDeviceSchema);
 
