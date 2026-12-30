@@ -3,31 +3,50 @@
  * Tests crewId validation added to handleDispatch without MongoDB by mocking.
  */
 
-jest.mock('../../src/models/User.js', () => ({
-  findById: jest.fn(),
-  findOne: jest.fn(),
+import { jest } from '@jest/globals';
+
+jest.unstable_mockModule('../../src/models/User.js', () => ({
+  User: {
+    findById: jest.fn(),
+    findOne: jest.fn(),
+  },
 }));
 
-jest.mock('../../src/models/SpatialCell.js', () => ({
-  findOne: jest.fn(),
+jest.unstable_mockModule('../../src/models/SpatialCell.js', () => ({
+  SpatialCell: {
+    findOne: jest.fn(),
+  },
 }));
 
-jest.mock('../../src/models/Incident.js', () => ({
-  findOne: jest.fn(),
-  findOneAndUpdate: jest.fn(),
+jest.unstable_mockModule('../../src/models/Incident.js', () => ({
+  Incident: {
+    findOne: jest.fn(),
+    findOneAndUpdate: jest.fn(),
+  },
 }));
 
-jest.mock('../../src/services/cityConfig.js', () => ({
+jest.unstable_mockModule('../../src/services/cityConfig.js', () => ({
   getCityCodeVariants: jest.fn(() => []),
   isSameCity: jest.fn(() => true),
 }));
 
-jest.mock('../../src/services/sms.js', () => ({ sendSms: jest.fn() }));
-jest.mock('../../src/services/email.js', () => ({ sendEmail: jest.fn() }));
-jest.mock('../../src/models/AuditLog.js', () => ({ create: jest.fn() }));
-jest.mock('../../src/engine/stream.js', () => ({ broadcastIncident: jest.fn() }));
+jest.unstable_mockModule('../../src/services/sms.js', () => ({
+  sendSms: jest.fn(),
+}));
 
-import { handleDispatch } from '../../src/routes/internal.js';
+jest.unstable_mockModule('../../src/services/email.js', () => ({
+  sendEmail: jest.fn(),
+}));
+
+jest.unstable_mockModule('../../src/models/AuditLog.js', () => ({
+  AuditLog: { create: jest.fn() },
+}));
+
+jest.unstable_mockModule('../../src/engine/stream.js', () => ({
+  broadcastIncident: jest.fn(),
+}));
+
+const { handleDispatch } = await import('../../src/routes/internal.js');
 import mongoose from 'mongoose';
 
 describe('handleDispatch crewId validation', () => {
@@ -48,9 +67,6 @@ describe('handleDispatch crewId validation', () => {
   it('accepts a valid ObjectId crewId', async () => {
     const validId = new mongoose.Types.ObjectId().toString();
     const body = { ...baseBody, crewId: validId };
-    // findById will return null (no crew), so it falls to default lookup which returns null
-    // then throws 409 No active field crew. That's expected — we just want to
-    // confirm it doesn't throw 422 for invalid format anymore.
     await expect(handleDispatch(body)).rejects.toMatchObject({
       message: 'No active field crew available for dispatch.',
       status: 409,
