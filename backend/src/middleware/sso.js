@@ -250,7 +250,7 @@ export function getSsoConfig() {
     redirectUri: SSO_REDIRECT_URI || null,
     autoRegister: SSO_AUTO_REGISTER,
     allowPasswordFallback: SSO_ALLOW_PASSWORD_FALLBACK,
-    loginUrl: ssoEnabled() ? '/api/auth/sso/authorize' : null,
+    loginUrl: ssoEnabled() ? '/auth/sso/authorize' : null,
   };
 }
 

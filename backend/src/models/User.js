@@ -31,7 +31,7 @@ const userSchema = new mongoose.Schema(
     failedLoginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date, default: null },
     // Deterministic hashes for lookups when the plain fields are encrypted.
-    emailHash: { type: String, sparse: true, index: true },
+    emailHash: { type: String, sparse: true },
     phoneHash: { type: String, sparse: true, index: true },
     staffIdHash: { type: String, sparse: true, index: true },
     adminIdHash: { type: String, sparse: true, index: true },
@@ -56,6 +56,10 @@ userSchema.index(
 // The same uniqueness rules over the deterministic hashes, because random-IV
 // ciphertext cannot be compared by a unique index.
 userSchema.index(
+  { emailHash: 1 },
+  { name: 'user_email_hash_unique', unique: true, partialFilterExpression: { emailHash: { $type: 'string' } } }
+);
+userSchema.index(
   { cityCode: 1, role: 1, staffIdHash: 1 },
   { name: 'operator_staff_hash_unique', unique: true, partialFilterExpression: { role: 'operator', staffIdHash: { $type: 'string' } } }
 );
@@ -69,20 +73,15 @@ userSchema.index(
 );
 
 // Pre-save: compute lookup hashes, then encrypt sensitive fields.
-userSchema.pre('save', async function (next) {
-  try {
-    const doc = this;
-    for (const [field, hashField] of Object.entries(LOOKUP_FIELDS)) {
-      if (doc.isModified(field)) {
-        doc[hashField] = lookupHash(doc[field]);
-      }
+userSchema.pre('save', async function () {
+  const doc = this;
+  for (const [field, hashField] of Object.entries(LOOKUP_FIELDS)) {
+    if (doc.isModified(field)) {
+      doc[hashField] = lookupHash(doc[field]);
     }
-    if (isEncryptionEnabled()) {
-      encryptObject(doc, ENCRYPTED_FIELDS);
-    }
-    next();
-  } catch (error) {
-    next(error);
+  }
+  if (isEncryptionEnabled()) {
+    encryptObject(doc, ENCRYPTED_FIELDS);
   }
 });
 

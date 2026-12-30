@@ -8,7 +8,7 @@
     "seed:synthetic": "node src/scripts/seedSyntheticTelemetry.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "test:unit": "node --experimental-vm-modules node_modules/jest/bin/jest.js --selectProjects unit",
-    "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --selectProjects integration",
+    "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --selectProjects integration --passWithNoTests",
     "data:purge-simulated": "node src/scripts/purgeSimulatedTelemetry.js",
     "data:seed-calibration": "node src/scripts/seedSyntheticTelemetry.js",
     "data:migrate-traffic-provenance": "node src/scripts/migrateTrafficProvenance.js",

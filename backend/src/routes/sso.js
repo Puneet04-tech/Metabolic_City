@@ -37,7 +37,7 @@ function requireSso(req, res, next) {
   next();
 }
 
-function safeRedirectPath(value, fallback = '/role-home') {
+function safeRedirectPath(value, fallback = '/sso-callback') {
   if (typeof value !== 'string') return fallback;
   const trimmed = value.trim();
   if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return fallback;
