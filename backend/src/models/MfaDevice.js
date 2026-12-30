@@ -40,8 +40,6 @@ const mfaDeviceSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-mfaDeviceSchema.index({ userId: 1 }, { unique: true });
-
 mfaDeviceSchema.pre('save', async function () {
   if (this.isModified('secret')) {
     this.secret = encryptField(this.secret);

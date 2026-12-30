@@ -476,7 +476,7 @@ export async function decideEmailApproval(token, decision, meta = {}) {
         decisionNote: note,
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   ).lean();
   if (!claimed) {
     return { ok: false, code: 409, message: 'This request was already handled.', request };

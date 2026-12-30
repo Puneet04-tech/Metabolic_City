@@ -36,8 +36,9 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Test coverage
+# Test coverage and generated evaluation reports
 coverage/
+backend/reports/
 
 # Temporary files
 *.tmp

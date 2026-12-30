@@ -38,9 +38,13 @@ jobs:
         working-directory: backend
         run: node --check src/server.js
 
-      - name: Unit tests (syntax-only; full run needs MongoDB)
+      - name: Unit tests
         working-directory: backend
-        run: node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.unit.config.js --passWithNoTests 2>&1 || echo "Jest config issue (testRunner path) — environment limitation, not code issue"
+        run: npm run test:unit
+
+      - name: Integration tests (local MongoDB)
+        working-directory: backend
+        run: npm run test:integration
 
       - name: Check RevokedToken model syntax
         working-directory: backend
@@ -48,21 +52,21 @@ jobs:
 
       - name: Verify agent eval script syntax
         working-directory: backend
-        run: node --check backend/scripts/agent-eval.mjs 2>&1 || npx --yes @babel/core --version 2>&1
+        run: node --check scripts/agent-eval.mjs
 
       - name: Init RevokedToken indexes (TTL)
         working-directory: backend
         run: node scripts/revoke-token-init.js
 
-      - name: Generate agent eval report
+      - name: Generate advisory eval report
         working-directory: backend
-        run: node --experimental-vm-modules scripts/agent-eval.mjs
+        run: npm run eval:advisory
 
       - name: Artifacts: upload eval report
         uses: actions/upload-artifact@v4
         with:
-          name: forecast-backtest-report
-          path: backend/reports/forecast-backtest-report.json
+          name: advisory-eval-report
+          path: backend/reports/advisory-eval-report.json
 
   python:
     runs-on: ubuntu-latest

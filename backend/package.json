@@ -19,6 +19,8 @@
     "db:init-indexes": "node scripts/init-indexes.js",
     "deploy:validate": "node scripts/deploy-validate.js",
     "ops:healthcheck": "node scripts/production-healthcheck.js",
+    "ops:load-test": "node scripts/benchmark.mjs",
+    "eval:advisory": "node scripts/agent-eval.mjs",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "worker": "node src/workers/telemetryWorker.js"

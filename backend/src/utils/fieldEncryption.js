@@ -45,8 +45,9 @@ if (MASTER_KEY && MASTER_KEY.length < 32) {
 function deriveEncryptionKey(keyVersion) {
   const salt = Buffer.from(`metabolic-city-field-enc-${keyVersion}`, 'utf8');
   const ikm = Buffer.from(MASTER_KEY, 'utf8');
-  return crypto
-    .hkdfSync('sha256', ikm, salt, 32, `field-encryption-${keyVersion}`);
+  return Buffer.from(
+    crypto.hkdfSync('sha256', ikm, salt, `field-encryption-${keyVersion}`, 32)
+  );
 }
 
 /**
